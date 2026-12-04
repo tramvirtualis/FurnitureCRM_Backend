@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      # Repo tạo trên Windows có thể mất quyền thực thi của mvnw
+      - name: Make Maven Wrapper executable
+        run: chmod +x mvnw
+
+      # Testcontainers dùng Docker có sẵn trên runner ubuntu-latest
+      - name: Build and verify
+        run: ./mvnw -B verify

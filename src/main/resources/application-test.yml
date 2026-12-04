@@ -1,0 +1,5 @@
+# Dùng cho test tích hợp: PostgreSQL và Redis do Testcontainers cấp qua @ServiceConnection,
+# nên không khai báo datasource / redis ở đây.
+logging:
+  level:
+    org.testcontainers: INFO
