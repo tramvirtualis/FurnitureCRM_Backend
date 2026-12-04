@@ -11,11 +11,12 @@ import io.swagger.v3.oas.models.security.SecurityScheme;
 
 /**
  * Thông tin chung của tài liệu API (Swagger UI ở {@code /swagger-ui.html}).
+ * Bấm Authorize trên Swagger UI rồi dán access token lấy từ {@code POST /api/v1/auth/login}.
  */
 @Configuration
 public class OpenApiConfig {
 
-	private static final String BASIC_AUTH = "basicAuth";
+	private static final String BEARER_AUTH = "bearerAuth";
 
 	@Bean
 	OpenAPI crmOpenApi() {
@@ -24,10 +25,9 @@ public class OpenApiConfig {
 						.title("Furniture CRM API")
 						.version("v1")
 						.description("API cho CRM nội thất: bán lẻ sản phẩm và dự án nội thất trọn gói."))
-				// Tạm dùng HTTP Basic cho tới khi có JWT
-				.components(new Components().addSecuritySchemes(BASIC_AUTH,
-						new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("basic")))
-				.addSecurityItem(new SecurityRequirement().addList(BASIC_AUTH));
+				.components(new Components().addSecuritySchemes(BEARER_AUTH,
+						new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))
+				.addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH));
 	}
 
 }

@@ -21,6 +21,9 @@
 		<lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
 		<!-- Dòng 1.4 dành cho Spring Boot 3.5; Modulith 2.x cần Boot 4 -->
 		<spring-modulith.version>1.4.14</spring-modulith.version>
+		<!-- ./mvnw spring-boot:run tự bật profile local; ghi đè bằng -Dspring-boot.run.profiles=...
+		     Chỉ áp dụng cho lệnh chạy bằng Maven trên máy dev, không ảnh hưởng file jar khi deploy -->
+		<spring-boot.run.profiles>local</spring-boot.run.profiles>
 	</properties>
 
 	<dependencyManagement>
@@ -51,6 +54,11 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
+		</dependency>
+		<!-- Ký và kiểm tra JWT (Nimbus) cho đăng nhập; thư viện chính thức của Spring Security -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

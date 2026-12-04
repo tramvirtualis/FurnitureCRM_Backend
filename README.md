@@ -24,11 +24,18 @@ cp .env.example .env          # sửa nếu cần
 docker compose up -d
 
 # 2. Backend
-./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+./mvnw spring-boot:run    # tự dùng profile local
 ```
+
+Backend đọc thẳng file `.env` (cùng file docker compose dùng): database lấy từ các biến `POSTGRES_*`,
+cổng chạy lấy từ `SERVER_PORT` (mặc định 8080). Không cần đặt thêm biến môi trường nào.
 
 - Health: http://localhost:8080/actuator/health
 - Swagger UI: http://localhost:8080/swagger-ui.html
+
+Profile `local` tự tạo tài khoản ADMIN đầu tiên khi bảng `users` còn trống:
+`admin@mocan.local` / `Admin@12345` (đổi bằng `APP_BOOTSTRAP_ADMIN_EMAIL`, `APP_BOOTSTRAP_ADMIN_PASSWORD`).
+Gọi `POST /api/v1/auth/login` lấy `accessToken`, rồi bấm **Authorize** trên Swagger UI và dán token vào.
 
 Chạy toàn bộ build và test (Testcontainers tự bật PostgreSQL, Redis, cần Docker đang chạy):
 
