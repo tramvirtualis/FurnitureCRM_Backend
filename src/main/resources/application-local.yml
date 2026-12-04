@@ -1,12 +1,28 @@
 # Chạy máy cá nhân với hạ tầng từ docker-compose.yml.
-# Giá trị mặc định khớp .env.example; đổi bằng biến môi trường nếu .env của bạn khác.
+# Đọc thẳng file .env ở thư mục gốc repo (cùng file docker compose dùng), nên chỉ cần sửa .env là đủ.
+# Spring đọc .env theo bảng mã ISO-8859-1: đừng ghi chữ có dấu tiếng Việt trong .env (sẽ bị lỗi font).
 spring:
+  config:
+    import: optional:file:.env[.properties]
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/${POSTGRES_DB:crm}}
-    username: ${DB_USERNAME:${POSTGRES_USER:crm}}
-    password: ${DB_PASSWORD:${POSTGRES_PASSWORD:crm}}
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/${POSTGRES_DB:crm}
+    username: ${POSTGRES_USER:crm}
+    password: ${POSTGRES_PASSWORD:crm}
   jpa:
     show-sql: false
+
+server:
+  port: ${SERVER_PORT:8080}
+
+# Giá trị mặc định dưới đây CHỈ dành cho máy local, không dùng cho môi trường thật
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:local-dev-secret-change-me-at-least-32-chars}
+  bootstrap:
+    admin:
+      email: ${APP_BOOTSTRAP_ADMIN_EMAIL:admin@mocan.local}
+      password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:Admin@12345}
 
 management:
   endpoint:

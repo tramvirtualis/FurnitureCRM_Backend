@@ -1,5 +1,11 @@
 # Dùng cho test tích hợp: PostgreSQL và Redis do Testcontainers cấp qua @ServiceConnection,
 # nên không khai báo datasource / redis ở đây.
+app:
+  security:
+    jwt:
+      # Khóa riêng cho test, không dùng ở đâu khác
+      secret: uvRnsI8ugP9+T3UpPD8PHNpM7GeAifQfaIwq/Ibq8ac=
+
 logging:
   level:
     org.testcontainers: INFO

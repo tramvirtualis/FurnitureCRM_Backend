@@ -17,7 +17,7 @@ Frontend ở repo riêng `furniture-crm-frontend`, gọi backend qua REST `/api/
 ```bash
 docker compose up -d                                       # hạ tầng local (PostgreSQL, Redis, OpenSearch, MinIO)
 ./mvnw verify                                              # build + toàn bộ test (cần Docker cho Testcontainers)
-./mvnw spring-boot:run -Dspring-boot.run.profiles=local    # chạy app với hạ tầng từ docker compose
+./mvnw spring-boot:run                                     # chạy app (tự dùng profile local) với hạ tầng từ docker compose
 ./mvnw spring-boot:test-run                                # chạy app với PostgreSQL/Redis từ Testcontainers
 ```
 
@@ -104,6 +104,10 @@ com.mocan.crm.<feature>/
 - Lỗi trả `ProblemDetail` (RFC 7807) có thêm trường `code` (ví dụ `INVENTORY_INSUFFICIENT`),
   do `common.error.GlobalExceptionHandler` xử lý. Xung đột / hết hàng trả **409**.
 - Phân quyền bằng `@PreAuthorize`; sale chỉ thấy dữ liệu của mình, phải có test cho điều này.
+- Xác thực bằng JWT (`Authorization: Bearer`). Vai trò nằm ở claim `role`, dùng `@PreAuthorize("hasRole('ADMIN')")`.
+  Lấy người đang đăng nhập bằng `@AuthenticationPrincipal Jwt jwt`, id là `jwt.getSubject()`.
+  Endpoint mới mặc định phải đăng nhập; muốn mở công khai thì thêm vào `SecurityConfig` và nêu lý do trong PR.
+- Lấy giờ hiện tại qua bean `Clock`, không gọi `Instant.now()` trực tiếp, để test cố định được thời gian.
 - Mỗi endpoint có mô tả springdoc (`@Operation`) và ví dụ request.
 - **Đổi request/response phải ghi rõ trong PR** vì repo frontend phụ thuộc vào hợp đồng API.
 
