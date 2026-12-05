@@ -1,5 +1,11 @@
 package com.mocan.crm.auth;
 
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -24,6 +30,33 @@ public class UserService {
 				.map(userMapper::toResponse)
 				.orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND",
 						"Không tìm thấy người dùng."));
+	}
+
+	// Tên đầy đủ theo id, lấy một lần cho cả trang dữ liệu (tránh N+1)
+	@Transactional(readOnly = true)
+	public Map<Long, String> getFullNames(Collection<Long> userIds) {
+		if (userIds.isEmpty()) {
+			return Map.of();
+		}
+		return userRepository.findAllById(userIds).stream()
+				.collect(Collectors.toMap(User::getId, User::getFullName));
+	}
+
+	// Id thành viên các nhóm do người này quản lý, gồm cả chính người đó
+	@Transactional(readOnly = true)
+	public Set<Long> getManagedMemberIds(Long managerId) {
+		Set<Long> ids = new HashSet<>(userRepository.findMemberIdsOfTeamsManagedBy(managerId));
+		ids.add(managerId);
+		return ids;
+	}
+
+	// Người dùng tồn tại, đang hoạt động và có một trong các vai trò cho trước
+	@Transactional(readOnly = true)
+	public boolean isActiveWithRole(Long userId, Set<Role> roles) {
+		return userRepository.findById(userId)
+				.filter(User::isActive)
+				.filter(user -> roles.contains(user.getRole()))
+				.isPresent();
 	}
 
 	/**

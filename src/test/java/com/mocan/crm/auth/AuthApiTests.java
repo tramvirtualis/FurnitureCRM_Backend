@@ -18,6 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.mocan.crm.TestcontainersConfiguration;
+import com.mocan.crm.support.DatabaseCleaner;
 
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
@@ -47,8 +48,7 @@ class AuthApiTests {
 	@BeforeEach
 	void setUp() {
 		RestAssured.port = port;
-		jdbcTemplate.update("DELETE FROM refresh_tokens");
-		jdbcTemplate.update("DELETE FROM users");
+		DatabaseCleaner.clean(jdbcTemplate);
 		userRepository.save(new User(ADMIN_EMAIL, passwordEncoder.encode(PASSWORD), "Quản trị", Role.ADMIN));
 		userRepository.save(new User(SALE_EMAIL, passwordEncoder.encode(PASSWORD), "Nhân viên sale", Role.SALE));
 	}

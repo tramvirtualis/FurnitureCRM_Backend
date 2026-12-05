@@ -12,6 +12,7 @@ spring:
     show-sql: false
 
 server:
+  # Đổi bằng SERVER_PORT trong .env
   port: ${SERVER_PORT:8080}
 
 # Giá trị mặc định dưới đây CHỈ dành cho máy local, không dùng cho môi trường thật
