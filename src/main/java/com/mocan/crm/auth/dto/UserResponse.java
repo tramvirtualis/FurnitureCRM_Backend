@@ -1,5 +1,7 @@
 package com.mocan.crm.auth.dto;
 
+import java.time.Instant;
+
 import com.mocan.crm.auth.Role;
 
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -20,5 +22,10 @@ public record UserResponse(
 		@Schema(description = "Nhóm của người dùng, null nếu chưa thuộc nhóm nào")
 		Long teamId,
 
-		boolean active) {
+		@Schema(example = "Nhóm kinh doanh Quận 1")
+		String teamName,
+
+		boolean active,
+
+		Instant createdAt) {
 }

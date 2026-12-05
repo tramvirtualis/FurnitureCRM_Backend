@@ -8,6 +8,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mocan.crm.auth.dto.ChangePasswordRequest;
 import com.mocan.crm.auth.dto.LoginRequest;
 import com.mocan.crm.auth.dto.RefreshTokenRequest;
 import com.mocan.crm.auth.dto.TokenResponse;
@@ -23,6 +24,7 @@ public class AuthService {
 	static final String INVALID_CREDENTIALS = "INVALID_CREDENTIALS";
 	static final String ACCOUNT_DISABLED = "ACCOUNT_DISABLED";
 	static final String INVALID_REFRESH_TOKEN = "INVALID_REFRESH_TOKEN";
+	static final String INVALID_CURRENT_PASSWORD = "INVALID_CURRENT_PASSWORD";
 
 	private final UserRepository userRepository;
 	private final RefreshTokenRepository refreshTokenRepository;
@@ -86,6 +88,23 @@ public class AuthService {
 	public void logout(RefreshTokenRequest request) {
 		refreshTokenRepository.findByTokenHash(TokenHasher.sha256(request.refreshToken()))
 				.ifPresent(token -> token.revoke(clock.instant()));
+	}
+
+	/**
+	 * Người dùng tự đổi mật khẩu. Mọi phiên cũ (kể cả trên máy khác) bị thu hồi;
+	 * trả về cặp token mới để phiên hiện tại dùng tiếp mà không phải đăng nhập lại.
+	 */
+	@Transactional
+	public TokenResponse changePassword(Long userId, ChangePasswordRequest request) {
+		User user = userRepository.findById(userId).orElseThrow(AuthService::invalidRefreshToken);
+		if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+			throw new BusinessException(HttpStatus.BAD_REQUEST, INVALID_CURRENT_PASSWORD,
+					"Mật khẩu hiện tại không đúng.");
+		}
+		Instant now = clock.instant();
+		user.changePasswordHash(passwordEncoder.encode(request.newPassword()));
+		refreshTokenRepository.revokeAllActiveOfUser(userId, now);
+		return issueTokens(user, now);
 	}
 
 	private TokenResponse issueTokens(User user, Instant now) {

@@ -21,13 +21,15 @@ import lombok.RequiredArgsConstructor;
 public class UserService {
 
 	private final UserRepository userRepository;
+	private final TeamRepository teamRepository;
 	private final UserMapper userMapper;
 	private final PasswordEncoder passwordEncoder;
 
 	@Transactional(readOnly = true)
 	public UserResponse getProfile(Long userId) {
 		return userRepository.findById(userId)
-				.map(userMapper::toResponse)
+				.map(user -> userMapper.toResponse(user, user.getTeamId() == null ? null
+						: teamRepository.findById(user.getTeamId()).map(Team::getName).orElse(null)))
 				.orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND",
 						"Không tìm thấy người dùng."));
 	}
