@@ -105,7 +105,11 @@ com.mocan.crm.<feature>/
   do `common.error.GlobalExceptionHandler` xử lý. Xung đột / hết hàng trả **409**.
 - Phân quyền bằng `@PreAuthorize`; sale chỉ thấy dữ liệu của mình, phải có test cho điều này.
 - Xác thực bằng JWT (`Authorization: Bearer`). Vai trò nằm ở claim `role`, dùng `@PreAuthorize("hasRole('ADMIN')")`.
-  Lấy người đang đăng nhập bằng `@AuthenticationPrincipal Jwt jwt`, id là `jwt.getSubject()`.
+  Lấy người đang đăng nhập bằng `@AuthenticationPrincipal Jwt jwt` rồi `CurrentUser.from(jwt)` (id + vai trò), truyền xuống service.
+- Phạm vi dữ liệu làm trong service (xem `CustomerService.visibleTo`); bản ghi ngoài phạm vi trả 404 như không tồn tại.
+- Danh sách trả `common.web.PageResponse` (content, number, size, totalElements, totalPages), không trả `Page` của Spring.
+  Tham số lọc gom vào một record `XxxSearchRequest` (`@ModelAttribute`, `size` tối đa 100).
+- Test API tạo token bằng `support.TestTokens`, dọn DB bằng `support.DatabaseCleaner` (thêm bảng mới vào câu TRUNCATE).
   Endpoint mới mặc định phải đăng nhập; muốn mở công khai thì thêm vào `SecurityConfig` và nêu lý do trong PR.
 - Lấy giờ hiện tại qua bean `Clock`, không gọi `Instant.now()` trực tiếp, để test cố định được thời gian.
 - Mỗi endpoint có mô tả springdoc (`@Operation`) và ví dụ request.
