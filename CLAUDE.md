@@ -64,6 +64,8 @@ com.mocan.crm.<feature>/
 - Không dùng `Optional` làm tham số hay field; chỉ dùng làm kiểu trả về.
 - **Không nuốt exception.** Lỗi nghiệp vụ ném `BusinessException` (hoặc lớp con) có `code` rõ nghĩa.
 - Không để `System.out.println`, code comment-out, hay TODO không có lý do.
+- Tra Map theo id có thể null (ownerId, teamId...) thì kiểm tra null trước: `Map.of()` ném NullPointerException
+  khi `get(null)`. Lỗi này đã gây 500 hai lần khi danh sách có bản ghi chưa có người phụ trách / chưa có nhóm.
 
 ## 5. Tiền, thời gian, trạng thái
 

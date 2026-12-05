@@ -31,7 +31,7 @@ class User extends BaseEntity {
 	@Column(nullable = false)
 	private Role role;
 
-	// Nhóm sẽ được map thành quan hệ khi làm tính năng quản lý nhóm
+	// Giữ id thay vì quan hệ JPA: tên nhóm lấy theo lô khi cần, tránh nạp Team thừa
 	@Column(name = "team_id")
 	private Long teamId;
 
@@ -39,14 +39,31 @@ class User extends BaseEntity {
 	private boolean active = true;
 
 	User(String email, String passwordHash, String fullName, Role role) {
-		this.email = normalizeEmail(email);
+		this(email, passwordHash, fullName, role, null);
+	}
+
+	User(String email, String passwordHash, String fullName, Role role, Long teamId) {
 		this.passwordHash = passwordHash;
-		this.fullName = fullName;
-		this.role = role;
+		updateProfile(email, fullName, role, teamId);
 	}
 
 	static String normalizeEmail(String email) {
 		return email == null ? null : email.trim().toLowerCase();
+	}
+
+	void updateProfile(String email, String fullName, Role role, Long teamId) {
+		this.email = normalizeEmail(email);
+		this.fullName = fullName.trim();
+		this.role = role;
+		this.teamId = teamId;
+	}
+
+	void changePasswordHash(String passwordHash) {
+		this.passwordHash = passwordHash;
+	}
+
+	void activate() {
+		this.active = true;
 	}
 
 	void deactivate() {
