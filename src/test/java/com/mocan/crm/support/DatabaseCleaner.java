@@ -12,7 +12,7 @@ public final class DatabaseCleaner {
 	}
 
 	public static void clean(JdbcTemplate jdbcTemplate) {
-		jdbcTemplate.execute("TRUNCATE customers, refresh_tokens, users, teams RESTART IDENTITY CASCADE");
+		jdbcTemplate.execute("TRUNCATE product_variants, products, customers, refresh_tokens, users, teams RESTART IDENTITY CASCADE");
 	}
 
 }
