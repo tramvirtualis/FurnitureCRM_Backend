@@ -15,9 +15,12 @@ public enum StockMovementType {
 	/** Chuyển kho: phiếu nhập ở kho đến */
 	TRANSFER_IN,
 	/** Phiếu đảo của một phiếu ghi nhầm */
-	REVERSAL;
+	REVERSAL,
+	/** Xuất kho khi giao đơn hàng (trừ cả hàng đã giữ cho đơn) */
+	SALE;
 
-	// Chuyển kho ghi nhầm thì chuyển ngược lại; phiếu đảo không đảo tiếp được
+	// Chuyển kho ghi nhầm thì chuyển ngược lại; phiếu đảo không đảo tiếp được;
+	// phiếu bán theo đơn thì xử lý qua đơn (trả hàng), không đảo trên thẻ kho
 	boolean isReversible() {
 		return this == RECEIPT || this == ISSUE || this == ADJUSTMENT;
 	}

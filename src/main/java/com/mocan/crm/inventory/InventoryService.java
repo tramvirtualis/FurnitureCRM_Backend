@@ -47,7 +47,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class InventoryService {
 
-	static final String INVENTORY_INSUFFICIENT = "INVENTORY_INSUFFICIENT";
+	public static final String INVENTORY_INSUFFICIENT = "INVENTORY_INSUFFICIENT";
 	static final String INVALID_ADJUSTMENT = "INVALID_ADJUSTMENT";
 	static final String INVENTORY_NO_CHANGE = "INVENTORY_NO_CHANGE";
 	static final String RESERVATION_MISMATCH = "INVENTORY_RESERVATION_MISMATCH";
@@ -56,6 +56,7 @@ public class InventoryService {
 	static final String MOVEMENT_NOT_FOUND = "MOVEMENT_NOT_FOUND";
 	static final String MOVEMENT_NOT_REVERSIBLE = "MOVEMENT_NOT_REVERSIBLE";
 	static final String MOVEMENT_ALREADY_REVERSED = "MOVEMENT_ALREADY_REVERSED";
+	static final String ALREADY_FULFILLED = "STOCK_ALREADY_FULFILLED";
 
 	private static final Sort INVENTORY_ORDER = Sort.by(Sort.Order.asc("variantId"), Sort.Order.asc("warehouseId"));
 	private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
@@ -118,7 +119,7 @@ public class InventoryService {
 		requireActiveVariant(request.variantId());
 		int onHand = ledger.increase(request.warehouseId(), request.variantId(), request.quantity());
 		return record(request.warehouseId(), request.variantId(), StockMovementType.RECEIPT, request.quantity(),
-				onHand, request.note(), null, user);
+				onHand, request.note(), null, null, user);
 	}
 
 	@Transactional
@@ -126,7 +127,7 @@ public class InventoryService {
 		warehouseService.requireActive(request.warehouseId());
 		int onHand = take(request.warehouseId(), request.variantId(), request.quantity());
 		return record(request.warehouseId(), request.variantId(), StockMovementType.ISSUE, -request.quantity(),
-				onHand, request.note(), null, user);
+				onHand, request.note(), null, null, user);
 	}
 
 	@Transactional
@@ -150,7 +151,7 @@ public class InventoryService {
 		}
 		int onHand = ledger.setOnHand(warehouseId, variantId, counted);
 		return record(warehouseId, variantId, StockMovementType.ADJUSTMENT, counted - level.onHand(), onHand,
-				request.note(), null, user);
+				request.note(), null, null, user);
 	}
 
 	// Trả về phiếu xuất ở kho đi rồi phiếu nhập ở kho đến
@@ -174,9 +175,9 @@ public class InventoryService {
 		int toOnHand = ledger.increase(to, variantId, request.quantity());
 		return List.of(
 				record(from, variantId, StockMovementType.TRANSFER_OUT, -request.quantity(), fromOnHand,
-						request.note(), null, user),
+						request.note(), null, null, user),
 				record(to, variantId, StockMovementType.TRANSFER_IN, request.quantity(), toOnHand, request.note(),
-						null, user));
+						null, null, user));
 	}
 
 	@Transactional
@@ -198,7 +199,7 @@ public class InventoryService {
 				: take(warehouseId, variantId, -change);
 		try {
 			return record(warehouseId, variantId, StockMovementType.REVERSAL, change, onHand,
-					request == null ? null : request.note(), movementId, user);
+					request == null ? null : request.note(), movementId, null, user);
 		} catch (DataIntegrityViolationException e) {
 			// Hai request cùng đảo một phiếu: unique reversal_of_id chặn bên thứ hai, transaction rollback cả số tồn
 			throw alreadyReversed();
@@ -222,6 +223,21 @@ public class InventoryService {
 		}
 	}
 
+	// Giao hàng đã giữ: trừ cả số đang có lẫn số đang giữ, ghi phiếu SALE gắn với chứng từ nguồn
+	@Transactional
+	public void fulfillReservation(long warehouseId, long variantId, int quantity, StockSource source,
+			CurrentUser user) {
+		int onHand = ledger.consumeReserved(warehouseId, variantId, quantity)
+				.orElseThrow(() -> new BusinessException(HttpStatus.CONFLICT, RESERVATION_MISMATCH,
+						"Số giao nhiều hơn số đang giữ cho đơn."));
+		try {
+			record(warehouseId, variantId, StockMovementType.SALE, -quantity, onHand, null, null, source, user);
+		} catch (DataIntegrityViolationException e) {
+			// Unique theo nguồn: chứng từ này đã xuất kho rồi, transaction rollback cả phần trừ tồn ở trên
+			throw new BusinessException(HttpStatus.CONFLICT, ALREADY_FULFILLED, "Chứng từ này đã được xuất kho.");
+		}
+	}
+
 	// ----- Nội bộ -----
 
 	private int take(long warehouseId, long variantId, int quantity) {
@@ -236,9 +252,9 @@ public class InventoryService {
 	}
 
 	private StockMovementResponse record(long warehouseId, long variantId, StockMovementType type, int quantity,
-			int onHandAfter, String note, Long reversalOfId, CurrentUser user) {
+			int onHandAfter, String note, Long reversalOfId, StockSource source, CurrentUser user) {
 		StockMovement movement = movementRepository.saveAndFlush(new StockMovement(warehouseId, variantId, type,
-				quantity, onHandAfter, note, reversalOfId, user.id(), clock.instant()));
+				quantity, onHandAfter, note, reversalOfId, source, user.id(), clock.instant()));
 		return toMovementResponses(List.of(movement)).get(movement);
 	}
 

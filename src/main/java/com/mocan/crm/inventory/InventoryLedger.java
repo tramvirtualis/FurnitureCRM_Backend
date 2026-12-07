@@ -67,6 +67,18 @@ class InventoryLedger {
 				""", params(warehouseId, variantId, onHand), Integer.class);
 	}
 
+	// Giao hàng đã giữ cho đơn: trừ cả số đang có lẫn số đang giữ; rỗng là không có đủ hàng đang giữ
+	OptionalInt consumeReserved(long warehouseId, long variantId, int quantity) {
+		List<Integer> result = jdbc.queryForList("""
+				UPDATE inventories
+				SET on_hand = on_hand - :quantity, reserved = reserved - :quantity,
+					version = version + 1, updated_at = now()
+				WHERE warehouse_id = :warehouseId AND variant_id = :variantId AND reserved >= :quantity
+				RETURNING on_hand
+				""", params(warehouseId, variantId, quantity), Integer.class);
+		return result.isEmpty() ? OptionalInt.empty() : OptionalInt.of(result.get(0));
+	}
+
 	boolean reserve(long warehouseId, long variantId, int quantity) {
 		return jdbc.update("""
 				UPDATE inventories SET reserved = reserved + :quantity, version = version + 1, updated_at = now()
