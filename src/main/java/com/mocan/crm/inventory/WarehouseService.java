@@ -103,6 +103,19 @@ public class WarehouseService {
 		return warehouse;
 	}
 
+	// ----- Dành cho module khác (đơn hàng) -----
+
+	// Kho có và đang dùng
+	@Transactional(readOnly = true)
+	public boolean isActive(Long id) {
+		return warehouseRepository.findById(id).map(Warehouse::isActive).orElse(false);
+	}
+
+	@Transactional(readOnly = true)
+	public Map<Long, String> getNames(Collection<Long> ids) {
+		return namesOf(ids);
+	}
+
 	Map<Long, String> namesOf(Collection<Long> ids) {
 		if (ids.isEmpty()) {
 			return Map.of();

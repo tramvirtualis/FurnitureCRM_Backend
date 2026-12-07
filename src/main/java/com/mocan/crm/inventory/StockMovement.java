@@ -50,6 +50,13 @@ class StockMovement {
 	@Column(name = "reversal_of_id")
 	private Long reversalOfId;
 
+	// Nguồn phát sinh phiếu (ví dụ ORDER + id đơn); unique theo nguồn để không trừ kho hai lần
+	@Column(name = "source_type")
+	private String sourceType;
+
+	@Column(name = "source_id")
+	private Long sourceId;
+
 	@Column(name = "created_by", nullable = false)
 	private Long createdBy;
 
@@ -57,7 +64,9 @@ class StockMovement {
 	private Instant createdAt;
 
 	StockMovement(Long warehouseId, Long variantId, StockMovementType type, int quantity, int onHandAfter,
-			String note, Long reversalOfId, Long createdBy, Instant createdAt) {
+			String note, Long reversalOfId, StockSource source, Long createdBy, Instant createdAt) {
+		this.sourceType = source == null ? null : source.type();
+		this.sourceId = source == null ? null : source.id();
 		this.warehouseId = warehouseId;
 		this.variantId = variantId;
 		this.type = type;

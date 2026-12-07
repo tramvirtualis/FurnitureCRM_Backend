@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -54,6 +55,7 @@ public class ProductService {
 	private final ProductVariantRepository variantRepository;
 	private final ProductMapper productMapper;
 	private final Clock clock;
+	private final ApplicationEventPublisher events;
 
 	@Transactional(readOnly = true)
 	public PageResponse<ProductSummaryResponse> search(ProductSearchRequest search) {
@@ -96,12 +98,15 @@ public class ProductService {
 		return toResponse(product);
 	}
 
-	// Xóa mềm: đơn hàng, báo giá cũ vẫn trỏ được tới biến thể; SKU được dùng lại cho sản phẩm khác
+	// Xóa mềm: đơn hàng, báo giá cũ vẫn trỏ được tới biến thể; SKU được dùng lại cho sản phẩm khác.
+	// Module khác chặn được qua ProductVariantsRemoving (còn hàng, đang trong đơn chưa xong)
 	@Transactional
 	public void delete(Long id) {
 		Product product = findProduct(id);
 		Instant now = clock.instant();
-		variantRepository.findByProductIdOrderByIdAsc(id).forEach(v -> v.softDelete(now));
+		List<ProductVariant> variants = variantRepository.findByProductIdOrderByIdAsc(id);
+		events.publishEvent(new ProductVariantsRemoving(variants.stream().map(ProductVariant::getId).toList()));
+		variants.forEach(v -> v.softDelete(now));
 		product.softDelete(now);
 	}
 
@@ -140,6 +145,7 @@ public class ProductService {
 			throw new BusinessException(HttpStatus.CONFLICT, LAST_VARIANT,
 					"Sản phẩm phải còn ít nhất một biến thể. Muốn ngừng bán cả sản phẩm thì xóa sản phẩm.");
 		}
+		events.publishEvent(new ProductVariantsRemoving(List.of(variantId)));
 		variant.softDelete(clock.instant());
 	}
 
@@ -166,7 +172,7 @@ public class ProductService {
 		return variants.stream()
 				.filter(v -> productNames.containsKey(v.getProductId()))
 				.collect(Collectors.toMap(ProductVariant::getId, v -> new VariantSummary(v.getId(), v.getProductId(),
-						productNames.get(v.getProductId()), v.getSku(), v.getName())));
+						productNames.get(v.getProductId()), v.getSku(), v.getName(), v.getPrice())));
 	}
 
 	// Id các biến thể còn bán có SKU hoặc tên sản phẩm chứa từ khóa

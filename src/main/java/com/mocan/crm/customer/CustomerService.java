@@ -2,9 +2,11 @@ package com.mocan.crm.customer;
 
 import java.time.Clock;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -154,6 +156,16 @@ public class CustomerService {
 		} catch (DataIntegrityViolationException e) {
 			throw phoneExists();
 		}
+	}
+
+	// Tên khách theo id, lấy một lần cho cả trang dữ liệu của module khác (đơn hàng); khách đã xóa không có trong kết quả
+	@Transactional(readOnly = true)
+	public Map<Long, String> getFullNames(Collection<Long> ids) {
+		if (ids.isEmpty()) {
+			return Map.of();
+		}
+		return customerRepository.findAllById(ids).stream()
+				.collect(Collectors.toMap(Customer::getId, Customer::getFullName));
 	}
 
 	private CustomerResponse toResponse(Customer customer) {
