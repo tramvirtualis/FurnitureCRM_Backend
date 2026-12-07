@@ -31,6 +31,7 @@ import com.mocan.crm.product.dto.ProductSummaryResponse;
 import com.mocan.crm.product.dto.ProductVariantRequest;
 import com.mocan.crm.product.dto.ProductVariantResponse;
 import com.mocan.crm.product.dto.UpdateProductRequest;
+import com.mocan.crm.product.dto.VariantSummary;
 
 import lombok.RequiredArgsConstructor;
 
@@ -140,6 +141,40 @@ public class ProductService {
 					"Sản phẩm phải còn ít nhất một biến thể. Muốn ngừng bán cả sản phẩm thì xóa sản phẩm.");
 		}
 		variant.softDelete(clock.instant());
+	}
+
+	// ----- Dành cho module khác (tồn kho, đơn hàng) -----
+
+	// Biến thể còn bán (chưa xóa, sản phẩm chưa xóa)
+	@Transactional(readOnly = true)
+	public boolean isActiveVariant(Long variantId) {
+		return variantRepository.findById(variantId)
+				.map(v -> productRepository.existsById(v.getProductId()))
+				.orElse(false);
+	}
+
+	// Biến thể đã xóa không có trong kết quả
+	@Transactional(readOnly = true)
+	public Map<Long, VariantSummary> getVariantSummaries(Collection<Long> variantIds) {
+		if (variantIds.isEmpty()) {
+			return Map.of();
+		}
+		List<ProductVariant> variants = variantRepository.findAllById(variantIds);
+		Map<Long, String> productNames = productRepository
+				.findAllById(variants.stream().map(ProductVariant::getProductId).collect(Collectors.toSet()))
+				.stream().collect(Collectors.toMap(Product::getId, Product::getName));
+		return variants.stream()
+				.filter(v -> productNames.containsKey(v.getProductId()))
+				.collect(Collectors.toMap(ProductVariant::getId, v -> new VariantSummary(v.getId(), v.getProductId(),
+						productNames.get(v.getProductId()), v.getSku(), v.getName())));
+	}
+
+	// Id các biến thể còn bán có SKU hoặc tên sản phẩm chứa từ khóa
+	@Transactional(readOnly = true)
+	public List<Long> findVariantIds(String keyword) {
+		String escaped = ProductSpecifications.escapeLike(keyword.trim());
+		return variantRepository.findIdsByKeyword("%" + escaped.toUpperCase(Locale.ROOT) + "%",
+				"%" + escaped.toLowerCase(Locale.ROOT) + "%");
 	}
 
 	private Product findProduct(Long id) {

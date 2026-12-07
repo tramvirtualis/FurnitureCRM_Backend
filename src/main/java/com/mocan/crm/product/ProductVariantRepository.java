@@ -23,6 +23,14 @@ interface ProductVariantRepository extends JpaRepository<ProductVariant, Long> {
 
 	long countByProductId(Long productId);
 
+	// Biến thể còn bán có SKU hoặc tên sản phẩm chứa từ khóa (đã escape, kèm %)
+	@Query("""
+			SELECT v.id FROM ProductVariant v, Product p
+			WHERE p.id = v.productId
+			AND (v.sku LIKE :skuText ESCAPE '\\' OR LOWER(p.name) LIKE :nameText ESCAPE '\\')
+			""")
+	List<Long> findIdsByKeyword(String skuText, String nameText);
+
 	// Số biến thể và khoảng giá của mỗi sản phẩm trong một trang danh sách, gộp một câu để tránh N+1
 	@Query("""
 			SELECT v.productId AS productId, COUNT(v) AS variantCount, MIN(v.price) AS minPrice, MAX(v.price) AS maxPrice
