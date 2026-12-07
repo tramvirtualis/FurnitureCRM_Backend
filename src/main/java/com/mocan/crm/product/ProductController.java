@@ -63,7 +63,8 @@ class ProductController {
 	@PreAuthorize(CAN_EDIT)
 	@Operation(summary = "Thêm sản phẩm kèm biến thể", description = "Cần ít nhất một biến thể.")
 	@ApiResponse(responseCode = "201", description = "Đã tạo, header Location trỏ tới sản phẩm mới")
-	@ApiResponse(responseCode = "409", description = "Trùng SKU (code PRODUCT_SKU_EXISTS)")
+	@ApiResponse(responseCode = "409", description = "Trùng SKU hoặc hai biến thể trùng bộ giá trị (code PRODUCT_SKU_EXISTS, PRODUCT_VARIANT_OPTIONS_EXIST)")
+	@ApiResponse(responseCode = "422", description = "Giá trị thuộc tính sai hoặc thiếu, hoặc thiếu tên khi không chọn thuộc tính (code PRODUCT_VARIANT_OPTIONS_INVALID, PRODUCT_VARIANT_NAME_REQUIRED)")
 	ResponseEntity<ProductResponse> create(@Valid @RequestBody CreateProductRequest request) {
 		ProductResponse created = productService.create(request);
 		return ResponseEntity.created(URI.create("/api/v1/products/" + created.id())).body(created);
@@ -71,9 +72,10 @@ class ProductController {
 
 	@PutMapping("/{id}")
 	@PreAuthorize(CAN_EDIT)
-	@Operation(summary = "Sửa tên, loại, mô tả sản phẩm")
+	@Operation(summary = "Sửa tên, loại, mô tả, thông số sản phẩm")
 	@ApiResponse(responseCode = "200", description = "Đã cập nhật")
 	@ApiResponse(responseCode = "404", description = "Không có hoặc đã xóa (code PRODUCT_NOT_FOUND)")
+	@ApiResponse(responseCode = "409", description = "Đổi loại mà biến thể không khớp bộ thuộc tính của loại mới (code PRODUCT_CATEGORY_ATTRIBUTES_MISMATCH)")
 	ProductResponse update(@PathVariable Long id, @Valid @RequestBody UpdateProductRequest request) {
 		return productService.update(id, request);
 	}
@@ -98,7 +100,8 @@ class ProductController {
 	@PreAuthorize(CAN_EDIT)
 	@Operation(summary = "Thêm biến thể cho sản phẩm")
 	@ApiResponse(responseCode = "201", description = "Đã tạo, header Location trỏ tới biến thể mới")
-	@ApiResponse(responseCode = "409", description = "Trùng SKU (code PRODUCT_SKU_EXISTS)")
+	@ApiResponse(responseCode = "409", description = "Trùng SKU hoặc trùng bộ giá trị với biến thể khác (code PRODUCT_SKU_EXISTS, PRODUCT_VARIANT_OPTIONS_EXIST)")
+	@ApiResponse(responseCode = "422", description = "Giá trị thuộc tính sai hoặc thiếu (code PRODUCT_VARIANT_OPTIONS_INVALID, PRODUCT_VARIANT_NAME_REQUIRED)")
 	ResponseEntity<ProductVariantResponse> addVariant(@PathVariable Long id,
 			@Valid @RequestBody ProductVariantRequest request) {
 		ProductVariantResponse created = productService.addVariant(id, request);
@@ -108,9 +111,10 @@ class ProductController {
 
 	@PutMapping("/{id}/variants/{variantId}")
 	@PreAuthorize(CAN_EDIT)
-	@Operation(summary = "Sửa SKU, tên, giá của biến thể")
+	@Operation(summary = "Sửa SKU, giá và giá trị thuộc tính của biến thể", description = "Giá trị đã ngừng dùng vẫn giữ được nếu biến thể đang có sẵn.")
 	@ApiResponse(responseCode = "200", description = "Đã cập nhật")
-	@ApiResponse(responseCode = "409", description = "Trùng SKU (code PRODUCT_SKU_EXISTS)")
+	@ApiResponse(responseCode = "409", description = "Trùng SKU hoặc trùng bộ giá trị (code PRODUCT_SKU_EXISTS, PRODUCT_VARIANT_OPTIONS_EXIST)")
+	@ApiResponse(responseCode = "422", description = "Giá trị thuộc tính sai hoặc thiếu (code PRODUCT_VARIANT_OPTIONS_INVALID, PRODUCT_VARIANT_NAME_REQUIRED)")
 	ProductVariantResponse updateVariant(@PathVariable Long id, @PathVariable Long variantId,
 			@Valid @RequestBody ProductVariantRequest request) {
 		return productService.updateVariant(id, variantId, request);
