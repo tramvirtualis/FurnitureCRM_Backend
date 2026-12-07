@@ -33,7 +33,7 @@ final class ProductSpecifications {
 		return category == null ? null : (root, query, cb) -> cb.equal(root.get("category"), category);
 	}
 
-	private static String escapeLike(String value) {
+	static String escapeLike(String value) {
 		return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
 	}
 
