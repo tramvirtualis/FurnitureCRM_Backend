@@ -2,6 +2,7 @@ package com.mocan.crm.product;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
@@ -39,6 +40,7 @@ import lombok.RequiredArgsConstructor;
 /**
  * Danh mục sản phẩm và biến thể. Ai đăng nhập cũng xem được; controller giới hạn quyền sửa.
  * Sản phẩm luôn còn ít nhất một biến thể; xóa sản phẩm thì xóa mềm cả các biến thể.
+ * Giá trị thuộc tính của biến thể theo quy tắc trong {@link VariantOptions}.
  */
 @Service
 @RequiredArgsConstructor
@@ -47,13 +49,16 @@ public class ProductService {
 	static final String PRODUCT_NOT_FOUND = "PRODUCT_NOT_FOUND";
 	static final String VARIANT_NOT_FOUND = "PRODUCT_VARIANT_NOT_FOUND";
 	static final String SKU_EXISTS = "PRODUCT_SKU_EXISTS";
+	static final String OPTIONS_EXIST = "PRODUCT_VARIANT_OPTIONS_EXIST";
 	static final String LAST_VARIANT = "PRODUCT_LAST_VARIANT";
 
 	private static final Sort BY_NAME = Sort.by(Sort.Order.asc("name"), Sort.Order.asc("id"));
+	private static final String OPTION_KEY_INDEX = "uq_product_variants_option_key";
 
 	private final ProductRepository productRepository;
 	private final ProductVariantRepository variantRepository;
 	private final ProductMapper productMapper;
+	private final VariantOptions variantOptions;
 	private final Clock clock;
 	private final ApplicationEventPublisher events;
 
@@ -82,19 +87,37 @@ public class ProductService {
 	public ProductResponse create(CreateProductRequest request) {
 		List<String> skus = request.variants().stream().map(v -> normalizeSku(v.sku())).toList();
 		checkSkusAvailable(skus);
-		Product product = productRepository.save(
-				new Product(request.name(), request.category(), request.description()));
-		List<ProductVariant> variants = request.variants().stream()
-				.map(v -> new ProductVariant(product.getId(), normalizeSku(v.sku()), v.name(), v.price()))
+		List<VariantOptions.Choice> choices = request.variants().stream()
+				.map(v -> variantOptions.choose(request.category(), v.attributeValueIdsOrEmpty(), v.name(), Set.of()))
 				.toList();
-		saveCheckingSku(variants);
+		checkChoicesDistinct(choices);
+
+		Product product = new Product(request.name(), request.category(), request.description());
+		product.updateSpecs(request.widthCm(), request.depthCm(), request.heightCm(), request.material(),
+				request.warrantyMonths());
+		productRepository.save(product);
+		List<ProductVariant> variants = new ArrayList<>();
+		for (int i = 0; i < skus.size(); i++) {
+			variants.add(new ProductVariant(product.getId(), skus.get(i), request.variants().get(i).price(),
+					choices.get(i)));
+		}
+		saveChecked(variants);
 		return toResponse(product);
 	}
 
+	// Đổi loại thì biến thể phải khớp bộ thuộc tính của loại mới; tên ghép lại theo thứ tự của bộ mới
 	@Transactional
 	public ProductResponse update(Long id, UpdateProductRequest request) {
 		Product product = findProduct(id);
+		if (product.getCategory() != request.category()) {
+			List<ProductVariant> variants = variantRepository.findByProductIdOrderByIdAsc(id);
+			List<CategoryAttribute> set = variantOptions.setOf(request.category());
+			variantOptions.checkFits(variants, set);
+			variantOptions.refreshNames(variants, set);
+		}
 		product.updateDetails(request.name(), request.category(), request.description());
+		product.updateSpecs(request.widthCm(), request.depthCm(), request.heightCm(), request.material(),
+				request.warrantyMonths());
 		return toResponse(product);
 	}
 
@@ -112,29 +135,42 @@ public class ProductService {
 
 	@Transactional(readOnly = true)
 	public ProductVariantResponse getVariant(Long productId, Long variantId) {
-		return productMapper.toResponse(findVariant(productId, variantId));
+		Product product = findProduct(productId);
+		return toVariantResponses(product, List.of(findVariant(productId, variantId))).get(0);
 	}
 
 	@Transactional
 	public ProductVariantResponse addVariant(Long productId, ProductVariantRequest request) {
-		findProduct(productId);
+		Product product = findProduct(productId);
 		String sku = normalizeSku(request.sku());
 		if (variantRepository.existsBySku(sku)) {
 			throw skuExists(sku);
 		}
-		ProductVariant variant = new ProductVariant(productId, sku, request.name(), request.price());
-		return productMapper.toResponse(saveCheckingSku(List.of(variant)).get(0));
+		VariantOptions.Choice choice = variantOptions.choose(product.getCategory(), request.attributeValueIdsOrEmpty(),
+				request.name(), Set.of());
+		if (choice.key() != null && variantRepository.existsByProductIdAndOptionKey(productId, choice.key())) {
+			throw optionsExist(choice.name());
+		}
+		ProductVariant variant = new ProductVariant(productId, sku, request.price(), choice);
+		return toVariantResponses(product, saveChecked(List.of(variant))).get(0);
 	}
 
 	@Transactional
 	public ProductVariantResponse updateVariant(Long productId, Long variantId, ProductVariantRequest request) {
+		Product product = findProduct(productId);
 		ProductVariant variant = findVariant(productId, variantId);
 		String sku = normalizeSku(request.sku());
 		if (variantRepository.existsBySkuAndIdNot(sku, variantId)) {
 			throw skuExists(sku);
 		}
-		variant.updateDetails(sku, request.name(), request.price());
-		return productMapper.toResponse(saveCheckingSku(List.of(variant)).get(0));
+		VariantOptions.Choice choice = variantOptions.choose(product.getCategory(), request.attributeValueIdsOrEmpty(),
+				request.name(), variant.getOptions());
+		if (choice.key() != null
+				&& variantRepository.existsByProductIdAndOptionKeyAndIdNot(productId, choice.key(), variantId)) {
+			throw optionsExist(choice.name());
+		}
+		variant.updateDetails(sku, request.price(), choice);
+		return toVariantResponses(product, saveChecked(List.of(variant))).get(0);
 	}
 
 	@Transactional
@@ -214,19 +250,45 @@ public class ProductService {
 		});
 	}
 
-	// Unique index trong DB là chốt cuối khi hai request dùng cùng SKU một lúc
-	private List<ProductVariant> saveCheckingSku(List<ProductVariant> variants) {
+	private static void checkChoicesDistinct(List<VariantOptions.Choice> choices) {
+		Set<String> seen = new HashSet<>();
+		for (VariantOptions.Choice choice : choices) {
+			if (choice.key() != null && !seen.add(choice.key())) {
+				throw optionsExist(choice.name());
+			}
+		}
+	}
+
+	// Unique index trong DB là chốt cuối khi hai request dùng cùng SKU hoặc cùng bộ giá trị một lúc
+	private List<ProductVariant> saveChecked(List<ProductVariant> variants) {
 		try {
 			return variantRepository.saveAllAndFlush(variants);
 		} catch (DataIntegrityViolationException e) {
+			if (String.valueOf(e.getMostSpecificCause().getMessage()).contains(OPTION_KEY_INDEX)) {
+				throw new BusinessException(HttpStatus.CONFLICT, OPTIONS_EXIST,
+						"Sản phẩm đã có biến thể với các giá trị thuộc tính này.");
+			}
 			throw new BusinessException(HttpStatus.CONFLICT, SKU_EXISTS, "SKU đã được dùng cho biến thể khác.");
 		}
 	}
 
 	private ProductResponse toResponse(Product product) {
-		List<ProductVariantResponse> variants = variantRepository.findByProductIdOrderByIdAsc(product.getId())
-				.stream().map(productMapper::toResponse).toList();
-		return productMapper.toResponse(product, variants);
+		List<ProductVariant> variants = variantRepository.findByProductIdOrderByIdAsc(product.getId());
+		return productMapper.toResponse(product, toVariantResponses(product, variants));
+	}
+
+	private List<ProductVariantResponse> toVariantResponses(Product product, List<ProductVariant> variants) {
+		List<CategoryAttribute> set = variantOptions.setOf(product.getCategory());
+		List<VariantOption> options = variants.stream().flatMap(v -> v.getOptions().stream()).toList();
+		Map<Long, AttributeValue> values = variantOptions
+				.valuesById(options.stream().map(VariantOption::getValueId).collect(Collectors.toSet()));
+		Map<Long, String> attributeNames = variantOptions
+				.attributeNamesById(options.stream().map(VariantOption::getAttributeId).collect(Collectors.toSet()));
+		return variants.stream()
+				.map(v -> new ProductVariantResponse(v.getId(), v.getSku(), v.getName(), v.getPrice(),
+						variantOptions.describe(v.getOptions(), set, values, attributeNames),
+						v.getCreatedAt(), v.getUpdatedAt()))
+				.toList();
 	}
 
 	private static String normalizeSku(String raw) {
@@ -239,6 +301,11 @@ public class ProductService {
 
 	private static BusinessException skuExists(String sku) {
 		return new BusinessException(HttpStatus.CONFLICT, SKU_EXISTS, "SKU " + sku + " đã được dùng cho biến thể khác.");
+	}
+
+	private static BusinessException optionsExist(String variantName) {
+		return new BusinessException(HttpStatus.CONFLICT, OPTIONS_EXIST,
+				"Sản phẩm đã có biến thể " + variantName + ".");
 	}
 
 }

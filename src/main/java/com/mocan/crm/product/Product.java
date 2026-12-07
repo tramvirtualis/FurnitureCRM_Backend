@@ -33,6 +33,22 @@ class Product extends BaseEntity {
 
 	private String description;
 
+	// Thông số cố định, không đổi theo biến thể; null là chưa nhập
+	@Column(name = "width_cm")
+	private Integer widthCm;
+
+	@Column(name = "depth_cm")
+	private Integer depthCm;
+
+	@Column(name = "height_cm")
+	private Integer heightCm;
+
+	@Column(length = 200)
+	private String material;
+
+	@Column(name = "warranty_months")
+	private Integer warrantyMonths;
+
 	@Column(name = "deleted_at")
 	private Instant deletedAt;
 
@@ -43,11 +59,23 @@ class Product extends BaseEntity {
 	void updateDetails(String name, ProductCategory category, String description) {
 		this.name = name.trim();
 		this.category = category;
-		this.description = description == null || description.isBlank() ? null : description.trim();
+		this.description = blankToNull(description);
+	}
+
+	void updateSpecs(Integer widthCm, Integer depthCm, Integer heightCm, String material, Integer warrantyMonths) {
+		this.widthCm = widthCm;
+		this.depthCm = depthCm;
+		this.heightCm = heightCm;
+		this.material = blankToNull(material);
+		this.warrantyMonths = warrantyMonths;
 	}
 
 	void softDelete(Instant now) {
 		this.deletedAt = now;
+	}
+
+	private static String blankToNull(String text) {
+		return text == null || text.isBlank() ? null : text.trim();
 	}
 
 }

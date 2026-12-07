@@ -12,7 +12,7 @@ public final class DatabaseCleaner {
 	}
 
 	public static void clean(JdbcTemplate jdbcTemplate) {
-		jdbcTemplate.execute("TRUNCATE order_lines, orders, stock_movements, inventories, warehouses, product_variants, products, customers, refresh_tokens, users, teams RESTART IDENTITY CASCADE");
+		jdbcTemplate.execute("TRUNCATE order_lines, orders, stock_movements, inventories, warehouses, product_variant_options, product_variants, products, category_attributes, product_attribute_values, product_attributes, customers, refresh_tokens, users, teams RESTART IDENTITY CASCADE");
 	}
 
 }
