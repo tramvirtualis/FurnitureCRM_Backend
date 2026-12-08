@@ -17,7 +17,7 @@ import com.mocan.crm.common.error.ProblemDetailSecurityHandler;
 
 /**
  * Xác thực bằng JWT (header {@code Authorization: Bearer <access token>}), không dùng session.
- * Mở health, tài liệu API và các endpoint đăng nhập; còn lại phải có token hợp lệ.
+ * Mở health, tài liệu API, các endpoint đăng nhập và file ảnh sản phẩm; còn lại phải có token hợp lệ.
  * Phân quyền chi tiết theo vai trò đặt bằng {@code @PreAuthorize} ở controller.
  */
 @Configuration
@@ -38,6 +38,9 @@ public class SecurityConfig {
 			"/api/v1/auth/logout",
 	};
 
+	// File ảnh sản phẩm: thẻ <img> của trình duyệt không gửi được token; tên file là UUID nên không dò được
+	private static final String PUBLIC_IMAGES = "/api/v1/product-images/*";
+
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationConverter jwtAuthenticationConverter,
 			ProblemDetailSecurityHandler securityHandler) throws Exception {
@@ -49,6 +52,7 @@ public class SecurityConfig {
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(PUBLIC_PATHS).permitAll()
 						.requestMatchers(HttpMethod.POST, PUBLIC_AUTH_ENDPOINTS).permitAll()
+						.requestMatchers(HttpMethod.GET, PUBLIC_IMAGES).permitAll()
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(oauth2 -> oauth2
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))

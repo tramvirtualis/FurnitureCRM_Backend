@@ -23,8 +23,19 @@ spring:
       password: ${REDIS_PASSWORD:}
   cache:
     type: redis
+  servlet:
+    multipart:
+      # Ảnh sản phẩm tối đa 5 MB; vượt thì trả 413 (code FILE_TOO_LARGE)
+      max-file-size: 5MB
+      max-request-size: 6MB
 
 app:
+  storage:
+    # Object storage nói giao thức S3 (local là MinIO trong docker-compose). Bắt buộc ngoài profile local
+    endpoint: ${MINIO_ENDPOINT}
+    access-key: ${MINIO_ACCESS_KEY}
+    secret-key: ${MINIO_SECRET_KEY}
+    bucket: ${MINIO_BUCKET:crm}
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
   security:
