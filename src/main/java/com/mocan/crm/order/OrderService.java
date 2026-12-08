@@ -35,6 +35,7 @@ import com.mocan.crm.order.dto.OrderRequest;
 import com.mocan.crm.order.dto.OrderResponse;
 import com.mocan.crm.order.dto.OrderSearchRequest;
 import com.mocan.crm.order.dto.OrderSummaryResponse;
+import com.mocan.crm.order.dto.PayableOrder;
 import com.mocan.crm.product.ProductService;
 import com.mocan.crm.product.dto.VariantSummary;
 
@@ -169,7 +170,27 @@ public class OrderService {
 		return toResponse(order);
 	}
 
+	// ----- Dành cho module thanh toán -----
+
+	// Đơn trong phạm vi người dùng; ngoài phạm vi báo ORDER_NOT_FOUND như các API đơn hàng
+	@Transactional(readOnly = true)
+	public PayableOrder getPayable(Long id, CurrentUser user) {
+		return toPayable(orderRepository.findById(id).filter(o -> isVisible(o, user))
+				.orElseThrow(OrderService::notFound));
+	}
+
+	// Khóa dòng đơn tới hết transaction của bên gọi, để hai phiếu thu cùng lúc không cùng vượt số còn lại
+	// và đơn không đổi trạng thái giữa chừng
+	@Transactional
+	public PayableOrder lockPayable(Long id, CurrentUser user) {
+		return toPayable(findVisibleLocked(id, user));
+	}
+
 	// ----- Nội bộ -----
+
+	private static PayableOrder toPayable(SalesOrder order) {
+		return new PayableOrder(order.getId(), SalesOrder.codeOf(order.getId()), order.getStatus(), order.getTotal());
+	}
 
 	// Khách, người phụ trách, các dòng hàng và tiền; dùng chung cho tạo và sửa
 	private void fill(SalesOrder order, OrderRequest request, CurrentUser user) {
