@@ -49,6 +49,10 @@ class Product extends BaseEntity {
 	@Column(name = "warranty_months")
 	private Integer warrantyMonths;
 
+	// Khóa file ảnh chính trong object storage; null là chưa có ảnh
+	@Column(name = "image_key", length = 200)
+	private String imageKey;
+
 	@Column(name = "deleted_at")
 	private Instant deletedAt;
 
@@ -68,6 +72,10 @@ class Product extends BaseEntity {
 		this.heightCm = heightCm;
 		this.material = blankToNull(material);
 		this.warrantyMonths = warrantyMonths;
+	}
+
+	void changeImage(String imageKey) {
+		this.imageKey = imageKey;
 	}
 
 	void softDelete(Instant now) {

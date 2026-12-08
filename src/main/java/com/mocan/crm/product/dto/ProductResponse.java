@@ -15,6 +15,9 @@ public record ProductResponse(
 		@Schema(example = "Sofa góc Elba")
 		String name,
 		ProductCategory category,
+		@Schema(description = "Đường dẫn ảnh chính (tương đối với gốc backend), null là chưa có ảnh",
+				example = "/api/v1/product-images/3f2b8c1e-6a4d-4e7b-9c0a-1d2e3f4a5b6c.jpg")
+		String imageUrl,
 		String description,
 		@Schema(description = "Chiều rộng (cm)", example = "240")
 		Integer widthCm,

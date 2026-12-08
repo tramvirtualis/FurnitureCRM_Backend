@@ -73,8 +73,9 @@ public class ProductService {
 		Map<Long, VariantStats> stats = statsOf(page.map(Product::getId).getContent());
 		return PageResponse.of(page, p -> {
 			VariantStats s = stats.get(p.getId());
-			return s == null ? productMapper.toSummary(p, 0, null, null)
-					: productMapper.toSummary(p, s.getVariantCount(), s.getMinPrice(), s.getMaxPrice());
+			String imageUrl = ProductImageService.urlOf(p.getImageKey());
+			return s == null ? productMapper.toSummary(p, imageUrl, 0, null, null)
+					: productMapper.toSummary(p, imageUrl, s.getVariantCount(), s.getMinPrice(), s.getMaxPrice());
 		});
 	}
 
@@ -274,7 +275,8 @@ public class ProductService {
 
 	private ProductResponse toResponse(Product product) {
 		List<ProductVariant> variants = variantRepository.findByProductIdOrderByIdAsc(product.getId());
-		return productMapper.toResponse(product, toVariantResponses(product, variants));
+		return productMapper.toResponse(product, ProductImageService.urlOf(product.getImageKey()),
+				toVariantResponses(product, variants));
 	}
 
 	private List<ProductVariantResponse> toVariantResponses(Product product, List<ProductVariant> variants) {
@@ -295,7 +297,7 @@ public class ProductService {
 		return raw.trim().toUpperCase(Locale.ROOT);
 	}
 
-	private static BusinessException productNotFound() {
+	static BusinessException productNotFound() {
 		return new BusinessException(HttpStatus.NOT_FOUND, PRODUCT_NOT_FOUND, "Không tìm thấy sản phẩm.");
 	}
 
