@@ -15,11 +15,11 @@ interface OrderMapper {
 	@Mapping(target = "code", expression = "java(SalesOrder.codeOf(order.getId()))")
 	@Mapping(target = "createdById", source = "order.createdBy")
 	@Mapping(target = "lines", source = "lines")
-	OrderResponse toResponse(SalesOrder order, String customerName, String ownerName, String createdByName,
-			List<OrderLineResponse> lines);
+	OrderResponse toResponse(SalesOrder order, String customerName, String ownerName, String storeName,
+			String createdByName, List<OrderLineResponse> lines);
 
 	@Mapping(target = "code", expression = "java(SalesOrder.codeOf(order.getId()))")
-	OrderSummaryResponse toSummary(SalesOrder order, String customerName, String ownerName);
+	OrderSummaryResponse toSummary(SalesOrder order, String customerName, String ownerName, String storeName);
 
 	OrderLineResponse toResponse(SalesOrderLine line, String warehouseName);
 

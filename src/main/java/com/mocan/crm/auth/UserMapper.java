@@ -10,6 +10,6 @@ interface UserMapper {
 
 	UserResponse toResponse(User user, String teamName);
 
-	TeamResponse toResponse(Team team, String managerName, long memberCount);
+	TeamResponse toResponse(Team team, String managerName, String storeName, long memberCount);
 
 }

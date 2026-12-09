@@ -17,6 +17,9 @@ public record OrderSearchRequest(
 		@Schema(description = "Lọc theo sale phụ trách (SALE luôn chỉ thấy đơn của mình)")
 		Long ownerId,
 
+		@Schema(description = "Lọc theo chi nhánh")
+		Long storeId,
+
 		@Schema(description = "Trang, bắt đầu từ 0", defaultValue = "0")
 		@Min(0)
 		Integer page,

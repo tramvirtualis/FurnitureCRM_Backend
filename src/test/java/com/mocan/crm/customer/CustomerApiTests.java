@@ -233,7 +233,7 @@ class CustomerApiTests {
 	}
 
 	private long insertTeam(String name, long managerId) {
-		Long id = jdbcTemplate.queryForObject("INSERT INTO teams (name, manager_id) VALUES (?, ?) RETURNING id",
+		Long id = jdbcTemplate.queryForObject("INSERT INTO teams (name, manager_id, store_id) VALUES (?, ?, 1) RETURNING id",
 				Long.class, name, managerId);
 		return id;
 	}

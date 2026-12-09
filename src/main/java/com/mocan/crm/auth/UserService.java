@@ -3,6 +3,7 @@ package com.mocan.crm.auth;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -50,6 +51,18 @@ public class UserService {
 		Set<Long> ids = new HashSet<>(userRepository.findMemberIdsOfTeamsManagedBy(managerId));
 		ids.add(managerId);
 		return ids;
+	}
+
+	/**
+	 * Chi nhánh người dùng đang làm việc: chi nhánh của nhóm họ thuộc về; trưởng nhóm không thuộc nhóm nào thì lấy
+	 * chi nhánh của nhóm đầu tiên họ quản lý. Rỗng khi người dùng không gắn với nhóm nào (ví dụ ADMIN).
+	 */
+	@Transactional(readOnly = true)
+	public Optional<Long> findStoreIdOf(Long userId) {
+		Optional<Long> ownTeam = userRepository.findById(userId).map(User::getTeamId)
+				.flatMap(teamRepository::findById).map(Team::getStoreId);
+		return ownTeam.isPresent() ? ownTeam
+				: teamRepository.findFirstByManagerIdOrderByIdAsc(userId).map(Team::getStoreId);
 	}
 
 	// Người dùng tồn tại, đang hoạt động và có một trong các vai trò cho trước

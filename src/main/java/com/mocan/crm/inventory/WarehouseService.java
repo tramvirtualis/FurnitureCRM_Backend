@@ -1,11 +1,15 @@
 package com.mocan.crm.inventory;
 
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -18,6 +22,7 @@ import com.mocan.crm.common.web.PageResponse;
 import com.mocan.crm.inventory.dto.WarehouseRequest;
 import com.mocan.crm.inventory.dto.WarehouseResponse;
 import com.mocan.crm.inventory.dto.WarehouseSearchRequest;
+import com.mocan.crm.store.StoreService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -40,15 +45,20 @@ public class WarehouseService {
 	private final WarehouseRepository warehouseRepository;
 	private final InventoryRepository inventoryRepository;
 	private final InventoryMapper inventoryMapper;
+	private final StoreService storeService;
 
 	@Transactional(readOnly = true)
 	public PageResponse<WarehouseResponse> search(WarehouseSearchRequest search) {
-		Specification<Warehouse> filter = search.active() == null ? null
-				: (root, query, cb) -> cb.equal(root.get("active"), search.active());
-		return PageResponse.of(
-				warehouseRepository.findAll(filter,
-						PageRequest.of(search.pageOrDefault(), search.sizeOrDefault(), BY_CODE)),
-				inventoryMapper::toResponse);
+		Specification<Warehouse> filter = Specification.allOf(Arrays.asList(
+				equal("active", search.active()),
+				equal("storeId", search.storeId())));
+		Page<Warehouse> page = warehouseRepository.findAll(filter,
+				PageRequest.of(search.pageOrDefault(), search.sizeOrDefault(), BY_CODE));
+		Map<Long, String> stores = storeService.getNames(
+				page.getContent().stream().map(Warehouse::getStoreId).filter(Objects::nonNull).distinct().toList());
+		// Kho tổng không có chi nhánh (Map.of() không nhận khóa null)
+		return PageResponse.of(page, w -> inventoryMapper.toResponse(w,
+				w.getStoreId() == null ? null : stores.get(w.getStoreId())));
 	}
 
 	@Transactional
@@ -57,8 +67,8 @@ public class WarehouseService {
 		if (warehouseRepository.existsByCode(code)) {
 			throw codeExists();
 		}
-		return inventoryMapper.toResponse(
-				saveCheckingCode(new Warehouse(code, request.name(), request.address())));
+		checkStore(request.storeId(), null);
+		return toResponse(saveCheckingCode(new Warehouse(code, request.name(), request.address(), request.storeId())));
 	}
 
 	@Transactional
@@ -68,8 +78,9 @@ public class WarehouseService {
 		if (warehouseRepository.existsByCodeAndIdNot(code, id)) {
 			throw codeExists();
 		}
-		warehouse.updateDetails(code, request.name(), request.address());
-		return inventoryMapper.toResponse(saveCheckingCode(warehouse));
+		checkStore(request.storeId(), warehouse.getStoreId());
+		warehouse.updateDetails(code, request.name(), request.address(), request.storeId());
+		return toResponse(saveCheckingCode(warehouse));
 	}
 
 	// Ngừng dùng kho còn hàng sẽ làm số hàng đó "biến mất" khỏi chỗ bán; phải chuyển kho hoặc xuất hết trước
@@ -81,14 +92,14 @@ public class WarehouseService {
 					"Kho còn hàng. Hãy chuyển hoặc xuất hết hàng trước khi ngừng dùng kho.");
 		}
 		warehouse.setActive(false);
-		return inventoryMapper.toResponse(warehouse);
+		return toResponse(warehouse);
 	}
 
 	@Transactional
 	public WarehouseResponse activate(Long id) {
 		Warehouse warehouse = findWarehouse(id);
 		warehouse.setActive(true);
-		return inventoryMapper.toResponse(warehouse);
+		return toResponse(warehouse);
 	}
 
 	// Kho nhận phiếu nhập, xuất: phải có và đang dùng
@@ -122,6 +133,23 @@ public class WarehouseService {
 		}
 		return warehouseRepository.findAllById(ids).stream()
 				.collect(Collectors.toMap(Warehouse::getId, Warehouse::getName));
+	}
+
+	// Kho tổng không cần chi nhánh
+	private void checkStore(Long storeId, Long current) {
+		if (storeId != null) {
+			storeService.checkAssignable(storeId, current);
+		}
+	}
+
+	private WarehouseResponse toResponse(Warehouse warehouse) {
+		String storeName = warehouse.getStoreId() == null ? null
+				: storeService.getNames(List.of(warehouse.getStoreId())).get(warehouse.getStoreId());
+		return inventoryMapper.toResponse(warehouse, storeName);
+	}
+
+	private static <T> Specification<T> equal(String attribute, Object value) {
+		return value == null ? null : (root, query, cb) -> cb.equal(root.get(attribute), value);
 	}
 
 	private Warehouse findWarehouse(Long id) {

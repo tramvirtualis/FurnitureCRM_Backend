@@ -17,6 +17,8 @@ public record OrderResponse(
 		String customerName,
 		Long ownerId,
 		String ownerName,
+		Long storeId,
+		String storeName,
 		OrderStatus status,
 		@Schema(description = "Tổng các dòng", example = "27700000")
 		BigDecimal subtotal,

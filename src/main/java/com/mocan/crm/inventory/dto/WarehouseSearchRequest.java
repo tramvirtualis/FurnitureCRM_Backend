@@ -11,6 +11,9 @@ public record WarehouseSearchRequest(
 		@Schema(description = "true: đang dùng, false: đã ngừng dùng, bỏ trống: tất cả")
 		Boolean active,
 
+		@Schema(description = "Lọc theo chi nhánh")
+		Long storeId,
+
 		@Schema(description = "Trang, bắt đầu từ 0", defaultValue = "0")
 		@Min(0)
 		Integer page,

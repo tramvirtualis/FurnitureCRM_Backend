@@ -37,6 +37,7 @@ import com.mocan.crm.project.dto.ProjectSearchRequest;
 import com.mocan.crm.project.dto.ProjectSummaryResponse;
 import com.mocan.crm.project.dto.StageChangeRequest;
 import com.mocan.crm.project.dto.StageChangeResponse;
+import com.mocan.crm.store.StoreService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -56,6 +57,7 @@ public class ProjectService {
 	static final String INVALID_CUSTOMER = "INVALID_CUSTOMER";
 	static final String CUSTOMER_CHANGE_NOT_ALLOWED = "CUSTOMER_CHANGE_NOT_ALLOWED";
 	static final String INVALID_DESIGNER = "INVALID_DESIGNER";
+	static final String STORE_REQUIRED = "STORE_REQUIRED";
 
 	static final int BOARD_CARDS_PER_STAGE = 20;
 
@@ -68,6 +70,7 @@ public class ProjectService {
 	private final ProjectStageChangeRepository stageChangeRepository;
 	private final CustomerService customerService;
 	private final UserService userService;
+	private final StoreService storeService;
 	private final Clock clock;
 
 	@Transactional(readOnly = true)
@@ -77,7 +80,9 @@ public class ProjectService {
 				matchesKeyword(search.q()),
 				search.stage() == null ? null : (root, query, cb) -> cb.equal(root.get("stage"), search.stage()),
 				search.customerId() == null ? null
-						: (root, query, cb) -> cb.equal(root.get("customerId"), search.customerId())));
+						: (root, query, cb) -> cb.equal(root.get("customerId"), search.customerId()),
+				search.storeId() == null ? null
+						: (root, query, cb) -> cb.equal(root.get("storeId"), search.storeId())));
 		Page<Project> page = projectRepository.findAll(filter,
 				PageRequest.of(search.pageOrDefault(), search.sizeOrDefault(), NEWEST_FIRST));
 		Names names = namesOf(page.getContent());
@@ -118,6 +123,7 @@ public class ProjectService {
 		// Dự án thuộc sale đang phụ trách khách; khách chưa chia thì thuộc người tạo
 		Long ownerId = customer.ownerId() != null ? customer.ownerId() : user.id();
 		Project project = new Project(customer.id(), ownerId, user.id(), now);
+		project.assignStore(resolveStore(request.storeId(), null, ownerId, user));
 		fill(project, request);
 		projectRepository.saveAndFlush(project);
 		record(project.getId(), null, ProjectStage.SURVEY, null, user, now);
@@ -132,6 +138,7 @@ public class ProjectService {
 					"Không đổi được khách của dự án; hủy dự án rồi tạo dự án mới cho khách khác.");
 		}
 		checkDesigner(request.designerId());
+		project.assignStore(resolveStore(request.storeId(), project.getStoreId(), project.getOwnerId(), user));
 		fill(project, request);
 		return toResponse(project);
 	}
@@ -172,6 +179,17 @@ public class ProjectService {
 	private void fill(Project project, ProjectRequest request) {
 		project.updateDetails(request.name(), request.designerId(), request.address(), request.budget(),
 				request.expectedHandoverDate(), request.description());
+	}
+
+	// Chi nhánh gửi lên; không gửi thì giữ chi nhánh cũ, dự án mới thì lấy theo nhóm của sale phụ trách rồi người tạo
+	private Long resolveStore(Long requested, Long current, Long ownerId, CurrentUser user) {
+		Long storeId = requested != null ? requested
+				: current != null ? current
+				: userService.findStoreIdOf(ownerId).or(() -> userService.findStoreIdOf(user.id()))
+						.orElseThrow(() -> new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, STORE_REQUIRED,
+								"Chọn chi nhánh nhận dự án."));
+		storeService.checkAssignable(storeId, current);
+		return storeId;
 	}
 
 	private void record(Long projectId, ProjectStage from, ProjectStage to, String note, CurrentUser user,
@@ -248,7 +266,7 @@ public class ProjectService {
 		};
 	}
 
-	private record Names(Map<Long, String> customers, Map<Long, String> users) {
+	private record Names(Map<Long, String> customers, Map<Long, String> users, Map<Long, String> stores) {
 
 		String user(Long id) {
 			return id == null ? null : users.get(id);
@@ -262,13 +280,14 @@ public class ProjectService {
 				.filter(Objects::nonNull).distinct().toList();
 		return new Names(
 				customerService.getFullNames(projects.stream().map(Project::getCustomerId).distinct().toList()),
-				userService.getFullNames(userIds));
+				userService.getFullNames(userIds),
+				storeService.getNames(projects.stream().map(Project::getStoreId).distinct().toList()));
 	}
 
 	private static ProjectSummaryResponse toSummary(Project p, Names names) {
 		return new ProjectSummaryResponse(p.getId(), Project.codeOf(p.getId()), p.getName(), p.getCustomerId(),
-				names.customers().get(p.getCustomerId()), p.getOwnerId(), names.user(p.getOwnerId()),
-				p.getDesignerId(), names.user(p.getDesignerId()), p.getStage(), p.getStageEnteredAt(), p.getBudget(),
+				names.customers().get(p.getCustomerId()), p.getOwnerId(), names.user(p.getOwnerId()), p.getStoreId(),
+				names.stores().get(p.getStoreId()), p.getDesignerId(), names.user(p.getDesignerId()), p.getStage(), p.getStageEnteredAt(), p.getBudget(),
 				p.getExpectedHandoverDate(), p.getUpdatedAt());
 	}
 
@@ -279,12 +298,14 @@ public class ProjectService {
 		changes.forEach(change -> userIds.add(change.getChangedBy()));
 		Map<Long, String> users = userService.getFullNames(userIds.stream().distinct().toList());
 		Map<Long, String> customers = customerService.getFullNames(List.of(p.getCustomerId()));
+		Map<Long, String> stores = storeService.getNames(List.of(p.getStoreId()));
 		List<StageChangeResponse> history = changes.stream()
 				.map(c -> new StageChangeResponse(c.getFromStage(), c.getToStage(), c.getNote(), c.getChangedBy(),
 						users.get(c.getChangedBy()), c.getChangedAt()))
 				.toList();
 		return new ProjectResponse(p.getId(), Project.codeOf(p.getId()), p.getName(), p.getCustomerId(),
-				customers.get(p.getCustomerId()), p.getOwnerId(), users.get(p.getOwnerId()), p.getDesignerId(),
+				customers.get(p.getCustomerId()), p.getOwnerId(), users.get(p.getOwnerId()), p.getStoreId(),
+				stores.get(p.getStoreId()), p.getDesignerId(),
 				p.getDesignerId() == null ? null : users.get(p.getDesignerId()), p.getStage(), p.getStageEnteredAt(),
 				p.getAddress(), p.getBudget(), p.getExpectedHandoverDate(), p.getDescription(), p.getCancelReason(),
 				history, p.getCreatedBy(), users.get(p.getCreatedBy()), p.getCreatedAt(), p.getUpdatedAt());

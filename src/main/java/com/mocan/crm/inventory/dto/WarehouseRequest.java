@@ -20,5 +20,8 @@ public record WarehouseRequest(
 
 		@Schema(example = "12 Nguyễn Huệ, Quận 1, TP.HCM")
 		@Size(max = 500)
-		String address) {
+		String address,
+
+		@Schema(description = "Chi nhánh của kho, phải đang hoạt động; để trống với kho tổng", example = "1")
+		Long storeId) {
 }

@@ -9,13 +9,16 @@ import com.mocan.crm.payment.PaymentMethod;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * Số liệu trang tổng quan trong phạm vi người xem (SALE: của mình, MANAGER: của nhóm, ADMIN: tất cả).
+ * Số liệu trang tổng quan trong phạm vi người xem (SALE: của mình, MANAGER: của nhóm, ADMIN: tất cả),
+ * lọc thêm theo chi nhánh nếu có chọn.
  * Tiền là tiền thật đã thu: phiếu thu trừ phiếu hoàn, bỏ phiếu đã bị đảo. Tháng tính theo giờ Việt Nam.
  */
 public record DashboardSummaryResponse(
 		Revenue revenue,
 		@Schema(description = "Tiền thu ròng 6 tháng theo hình thức; đủ mọi hình thức, thứ tự cố định")
 		List<MethodAmount> revenueByMethod,
+		@Schema(description = "Tiền thu ròng 6 tháng theo chi nhánh, nhiều trước; không theo bộ lọc chi nhánh để luôn so sánh được")
+		List<StoreAmount> revenueByStore,
 		@Schema(description = "Đơn đã xác nhận hoặc đã giao còn tiền chưa thu")
 		MoneyCount receivables,
 		@Schema(description = "Đơn đã xác nhận, chưa giao", example = "5")
@@ -29,7 +32,7 @@ public record DashboardSummaryResponse(
 		OrderCycle orderCycle,
 		@Schema(description = "Đơn đã giao trong 6 tháng: tổng phải thu và đã thu")
 		CollectionSummary collection,
-		@Schema(description = "Tồn kho toàn công ty, không lọc theo người xem")
+		@Schema(description = "Tồn kho toàn công ty (hoặc kho của chi nhánh đang lọc), không lọc theo người xem")
 		LowStock lowStock,
 		Onboarding onboarding) {
 
@@ -49,6 +52,9 @@ public record DashboardSummaryResponse(
 	}
 
 	public record MethodAmount(PaymentMethod method, BigDecimal amount) {
+	}
+
+	public record StoreAmount(Long storeId, String storeName, BigDecimal amount) {
 	}
 
 	public record SourceCount(CustomerSource source, long count) {

@@ -38,6 +38,7 @@ import com.mocan.crm.order.dto.OrderSummaryResponse;
 import com.mocan.crm.order.dto.PayableOrder;
 import com.mocan.crm.product.ProductService;
 import com.mocan.crm.product.dto.VariantSummary;
+import com.mocan.crm.store.StoreService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -58,6 +59,7 @@ public class OrderService {
 	static final String INVALID_WAREHOUSE = "INVALID_WAREHOUSE";
 	static final String INVALID_DISCOUNT = "INVALID_DISCOUNT";
 	static final String DUPLICATE_ORDER_LINE = "DUPLICATE_ORDER_LINE";
+	static final String STORE_REQUIRED = "STORE_REQUIRED";
 
 	private static final String STOCK_SOURCE = "ORDER";
 	private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
@@ -72,6 +74,7 @@ public class OrderService {
 	private final WarehouseService warehouseService;
 	private final InventoryService inventoryService;
 	private final UserService userService;
+	private final StoreService storeService;
 	private final Clock clock;
 
 	@Transactional(readOnly = true)
@@ -80,7 +83,8 @@ public class OrderService {
 				visibleTo(user),
 				equal("status", search.status()),
 				equal("customerId", search.customerId()),
-				equal("ownerId", search.ownerId())));
+				equal("ownerId", search.ownerId()),
+				equal("storeId", search.storeId())));
 		Page<SalesOrder> page = orderRepository.findAll(filter,
 				PageRequest.of(search.pageOrDefault(), search.sizeOrDefault(), NEWEST_FIRST));
 
@@ -88,8 +92,10 @@ public class OrderService {
 				page.getContent().stream().map(SalesOrder::getCustomerId).distinct().toList());
 		Map<Long, String> owners = userService.getFullNames(
 				page.getContent().stream().map(SalesOrder::getOwnerId).distinct().toList());
+		Map<Long, String> stores = storeService.getNames(
+				page.getContent().stream().map(SalesOrder::getStoreId).distinct().toList());
 		return PageResponse.of(page, o -> orderMapper.toSummary(o, customers.get(o.getCustomerId()),
-				owners.get(o.getOwnerId())));
+				owners.get(o.getOwnerId()), stores.get(o.getStoreId())));
 	}
 
 	@Transactional(readOnly = true)
@@ -192,12 +198,13 @@ public class OrderService {
 		return new PayableOrder(order.getId(), SalesOrder.codeOf(order.getId()), order.getStatus(), order.getTotal());
 	}
 
-	// Khách, người phụ trách, các dòng hàng và tiền; dùng chung cho tạo và sửa
+	// Khách, người phụ trách, chi nhánh, các dòng hàng và tiền; dùng chung cho tạo và sửa
 	private void fill(SalesOrder order, OrderRequest request, CurrentUser user) {
 		CustomerResponse customer = requireCustomer(request.customerId(), user);
 		// Đơn thuộc về sale đang phụ trách khách; khách chưa chia thì thuộc người tạo đơn
 		Long ownerId = customer.ownerId() != null ? customer.ownerId() : user.id();
-		order.updateHeader(customer.id(), ownerId, request.note());
+		Long storeId = resolveStore(request.storeId(), order.getStoreId(), ownerId, user);
+		order.updateHeader(customer.id(), ownerId, storeId, request.note());
 
 		List<SalesOrderLine> lines = buildLines(request.lines());
 		BigDecimal subtotal = lines.stream().map(SalesOrderLine::getLineTotal).reduce(BigDecimal.ZERO,
@@ -207,6 +214,17 @@ public class OrderService {
 			throw invalidDiscount("Giảm giá trên đơn lớn hơn tổng tiền hàng.");
 		}
 		order.addLines(lines, discount);
+	}
+
+	// Chi nhánh gửi lên; không gửi thì giữ chi nhánh cũ, đơn mới thì lấy theo nhóm của sale phụ trách rồi người tạo
+	private Long resolveStore(Long requested, Long current, Long ownerId, CurrentUser user) {
+		Long storeId = requested != null ? requested
+				: current != null ? current
+				: userService.findStoreIdOf(ownerId).or(() -> userService.findStoreIdOf(user.id()))
+						.orElseThrow(() -> new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, STORE_REQUIRED,
+								"Chọn chi nhánh bán cho đơn hàng."));
+		storeService.checkAssignable(storeId, current);
+		return storeId;
 	}
 
 	private List<SalesOrderLine> buildLines(List<OrderLineRequest> requests) {
@@ -301,7 +319,8 @@ public class OrderService {
 				Stream.of(order.getOwnerId(), order.getCreatedBy()).filter(Objects::nonNull).distinct().toList());
 		String customerName = customerService.getFullNames(Set.of(order.getCustomerId()))
 				.get(order.getCustomerId());
-		return orderMapper.toResponse(order, customerName, users.get(order.getOwnerId()),
+		String storeName = storeService.getNames(Set.of(order.getStoreId())).get(order.getStoreId());
+		return orderMapper.toResponse(order, customerName, users.get(order.getOwnerId()), storeName,
 				users.get(order.getCreatedBy()), lines);
 	}
 

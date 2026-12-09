@@ -15,6 +15,10 @@ public record TeamResponse(
 
 		String managerName,
 
+		Long storeId,
+
+		String storeName,
+
 		@Schema(description = "Số nhân viên thuộc nhóm", example = "5")
 		long memberCount,
 

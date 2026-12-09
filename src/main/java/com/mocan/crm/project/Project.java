@@ -35,6 +35,10 @@ class Project extends BaseEntity {
 	@Column(name = "designer_id")
 	private Long designerId;
 
+	// Chi nhánh nhận dự án
+	@Column(name = "store_id", nullable = false)
+	private Long storeId;
+
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
 	private ProjectStage stage;
@@ -70,6 +74,10 @@ class Project extends BaseEntity {
 
 	static String codeOf(Long id) {
 		return id == null ? null : String.format("DA%06d", id);
+	}
+
+	void assignStore(Long storeId) {
+		this.storeId = storeId;
 	}
 
 	void updateDetails(String name, Long designerId, String address, BigDecimal budget, LocalDate expectedHandoverDate,

@@ -68,7 +68,7 @@ class UserManagementApiTests {
 		manager = insertUser("manager@mocan.vn", "Trưởng nhóm", "MANAGER");
 		saleInTeam = insertUser("sale.a@mocan.vn", "Sale trong nhóm", "SALE");
 		saleOutside = insertUser("sale.b@mocan.vn", "Sale ngoài nhóm", "SALE");
-		team = jdbcTemplate.queryForObject("INSERT INTO teams (name, manager_id) VALUES ('Nhóm A', ?) RETURNING id",
+		team = jdbcTemplate.queryForObject("INSERT INTO teams (name, manager_id, store_id) VALUES ('Nhóm A', ?, 1) RETURNING id",
 				Long.class, manager);
 		jdbcTemplate.update("UPDATE users SET team_id = ? WHERE id IN (?, ?)", team, manager, saleInTeam);
 	}
