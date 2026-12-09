@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import com.mocan.crm.report.dto.DashboardSummaryResponse.CollectionSummary;
 import com.mocan.crm.report.dto.DashboardSummaryResponse.LowStockItem;
 import com.mocan.crm.report.dto.DashboardSummaryResponse.MoneyCount;
 
@@ -45,6 +46,14 @@ class DashboardQueries {
 			JOIN products p ON p.id = v.product_id AND p.deleted_at IS NULL
 			JOIN warehouses w ON w.id = i.warehouse_id AND w.active
 			WHERE i.on_hand - i.reserved <= :threshold
+			""";
+
+	// Lần đổi sang đã mua trong [from, to); khách tạo thẳng là đã mua (from_status null) không tính
+	private static final String CONVERSIONS = """
+			FROM customer_status_changes h JOIN customers c ON c.id = h.customer_id
+			WHERE h.to_status = 'CUSTOMER' AND h.from_status IS NOT NULL
+			  AND h.changed_at >= :from AND h.changed_at < :to
+			  AND c.deleted_at IS NULL AND (:allOwners OR c.owner_id IN (:owners))
 			""";
 
 	private final NamedParameterJdbcTemplate jdbc;
@@ -95,6 +104,66 @@ class DashboardQueries {
 				""";
 		return jdbc.query(sql, scope(owners), (rs, i) -> Map.entry(rs.getString("source"), rs.getLong("customers")))
 				.stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+	}
+
+	// Khách tạo từ mốc from theo trạng thái hiện tại, khóa là tên trạng thái
+	Map<String, Long> customerCohort(Set<Long> owners, Instant from) {
+		String sql = """
+				SELECT c.status, COUNT(*) AS customers FROM customers c
+				WHERE c.deleted_at IS NULL AND c.created_at >= :from AND (:allOwners OR c.owner_id IN (:owners))
+				GROUP BY c.status
+				""";
+		return jdbc.query(sql, scope(owners).addValue("from", Timestamp.from(from)),
+				(rs, i) -> Map.entry(rs.getString("status"), rs.getLong("customers")))
+				.stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+	}
+
+	long conversions(Set<Long> owners, Instant from, Instant to) {
+		return count("SELECT COUNT(*) " + CONVERSIONS, period(owners, from, to));
+	}
+
+	// Số ngày trung bình từ lúc tạo khách tới lúc đổi sang đã mua; null khi chưa có lần nào
+	Double avgDaysToConvert(Set<Long> owners, Instant from, Instant to) {
+		return jdbc.queryForObject(
+				"SELECT AVG(EXTRACT(EPOCH FROM (h.changed_at - c.created_at)) / 86400) " + CONVERSIONS,
+				period(owners, from, to), Double.class);
+	}
+
+	// Số ngày trung bình từ tạo tới xác nhận, các đơn xác nhận từ mốc from
+	Double avgDaysToConfirm(Set<Long> owners, Instant from) {
+		return jdbc.queryForObject("SELECT AVG(EXTRACT(EPOCH FROM (o.confirmed_at - o.created_at)) / 86400) "
+				+ "FROM orders o WHERE o.confirmed_at >= :from AND " + ORDER_SCOPE,
+				scope(owners).addValue("from", Timestamp.from(from)), Double.class);
+	}
+
+	long confirmedCount(Set<Long> owners, Instant from) {
+		return count("SELECT COUNT(*) FROM orders o WHERE o.confirmed_at >= :from AND " + ORDER_SCOPE,
+				scope(owners).addValue("from", Timestamp.from(from)));
+	}
+
+	// Số ngày trung bình từ xác nhận tới giao, các đơn giao từ mốc from
+	Double avgDaysToDeliver(Set<Long> owners, Instant from) {
+		return jdbc.queryForObject("SELECT AVG(EXTRACT(EPOCH FROM (o.delivered_at - o.confirmed_at)) / 86400) "
+				+ "FROM orders o WHERE o.delivered_at >= :from AND " + ORDER_SCOPE,
+				scope(owners).addValue("from", Timestamp.from(from)), Double.class);
+	}
+
+	long deliveredCount(Set<Long> owners, Instant from) {
+		return count("SELECT COUNT(*) FROM orders o WHERE o.delivered_at >= :from AND " + ORDER_SCOPE,
+				scope(owners).addValue("from", Timestamp.from(from)));
+	}
+
+	// Đơn giao từ mốc from: tổng tiền đơn và số đã thu ròng của chính các đơn đó
+	CollectionSummary collection(Set<Long> owners, Instant from) {
+		String sql = NET_PAID + """
+				SELECT COALESCE(SUM(o.total), 0) AS billed, COALESCE(SUM(COALESCE(paid.net, 0)), 0) AS collected,
+				       COUNT(*) AS orders
+				FROM orders o LEFT JOIN paid ON paid.order_id = o.id
+				WHERE o.status = 'DELIVERED' AND o.delivered_at >= :from
+				  AND """ + ORDER_SCOPE;
+		return jdbc.queryForObject(sql, scope(owners).addValue("from", Timestamp.from(from)),
+				(rs, i) -> new CollectionSummary(rs.getBigDecimal("billed"), rs.getBigDecimal("collected"),
+						rs.getLong("orders")));
 	}
 
 	MoneyCount receivables(Set<Long> owners) {
@@ -166,6 +235,10 @@ class DashboardQueries {
 	private static MapSqlParameterSource scope(Set<Long> owners) {
 		Collection<Long> ids = owners == null || owners.isEmpty() ? List.of(-1L) : owners;
 		return new MapSqlParameterSource("allOwners", owners == null).addValue("owners", ids);
+	}
+
+	private static MapSqlParameterSource period(Set<Long> owners, Instant from, Instant to) {
+		return scope(owners).addValue("from", Timestamp.from(from)).addValue("to", Timestamp.from(to));
 	}
 
 	private long count(String sql, MapSqlParameterSource params) {

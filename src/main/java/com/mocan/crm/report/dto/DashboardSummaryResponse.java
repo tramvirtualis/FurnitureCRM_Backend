@@ -25,6 +25,10 @@ public record DashboardSummaryResponse(
 		NewCustomers newCustomers,
 		@Schema(description = "Khách đang chăm sóc theo nguồn; đủ mọi nguồn, thứ tự cố định")
 		List<SourceCount> customersBySource,
+		CustomerFunnel customerFunnel,
+		OrderCycle orderCycle,
+		@Schema(description = "Đơn đã giao trong 6 tháng: tổng phải thu và đã thu")
+		CollectionSummary collection,
 		@Schema(description = "Tồn kho toàn công ty, không lọc theo người xem")
 		LowStock lowStock,
 		Onboarding onboarding) {
@@ -48,6 +52,33 @@ public record DashboardSummaryResponse(
 	}
 
 	public record SourceCount(CustomerSource source, long count) {
+	}
+
+	@Schema(description = "Khách tạo trong 6 tháng theo trạng thái hiện tại, và số chuyển thành đã mua theo lịch sử")
+	public record CustomerFunnel(
+			long total,
+			long leads,
+			long customers,
+			long inactive,
+			@Schema(description = "Đổi sang đã mua trong tháng (không tính khách tạo thẳng là đã mua)")
+			long convertedThisMonth,
+			long convertedLastMonth,
+			@Schema(description = "Số ngày trung bình từ lúc tạo khách tới lúc thành đã mua, 6 tháng; null khi chưa có",
+					example = "12.5")
+			Double avgDaysToConvert) {
+	}
+
+	@Schema(description = "Thời gian xử lý đơn trong 6 tháng; null khi chưa có đơn nào để đo")
+	public record OrderCycle(
+			@Schema(description = "Từ tạo tới xác nhận (ngày)", example = "1.5")
+			Double avgDaysToConfirm,
+			long confirmedCount,
+			@Schema(description = "Từ xác nhận tới giao (ngày)", example = "5.2")
+			Double avgDaysToDeliver,
+			long deliveredCount) {
+	}
+
+	public record CollectionSummary(BigDecimal billed, BigDecimal collected, long orderCount) {
 	}
 
 	public record MoneyCount(BigDecimal amount, long orderCount) {

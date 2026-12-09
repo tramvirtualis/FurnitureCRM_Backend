@@ -18,13 +18,16 @@ import com.mocan.crm.auth.CurrentUser;
 import com.mocan.crm.auth.Role;
 import com.mocan.crm.auth.UserService;
 import com.mocan.crm.customer.CustomerSource;
+import com.mocan.crm.customer.CustomerStatus;
 import com.mocan.crm.payment.PaymentMethod;
 import com.mocan.crm.report.dto.DashboardSummaryResponse;
+import com.mocan.crm.report.dto.DashboardSummaryResponse.CustomerFunnel;
 import com.mocan.crm.report.dto.DashboardSummaryResponse.LowStock;
 import com.mocan.crm.report.dto.DashboardSummaryResponse.MethodAmount;
 import com.mocan.crm.report.dto.DashboardSummaryResponse.MonthlyAmount;
 import com.mocan.crm.report.dto.DashboardSummaryResponse.NewCustomers;
 import com.mocan.crm.report.dto.DashboardSummaryResponse.Onboarding;
+import com.mocan.crm.report.dto.DashboardSummaryResponse.OrderCycle;
 import com.mocan.crm.report.dto.DashboardSummaryResponse.Revenue;
 import com.mocan.crm.report.dto.DashboardSummaryResponse.SourceCount;
 
@@ -65,6 +68,11 @@ public class DashboardService {
 						queries.newCustomers(owners, startOf(thisMonth), startOf(thisMonth.plusMonths(1))),
 						queries.newCustomers(owners, startOf(lastMonth), startOf(thisMonth))),
 				customersBySource(owners),
+				customerFunnel(owners, revenueFrom, thisMonth),
+				new OrderCycle(
+						days(queries.avgDaysToConfirm(owners, revenueFrom)), queries.confirmedCount(owners, revenueFrom),
+						days(queries.avgDaysToDeliver(owners, revenueFrom)), queries.deliveredCount(owners, revenueFrom)),
+				queries.collection(owners, revenueFrom),
 				new LowStock(LOW_STOCK_THRESHOLD, queries.lowStockCount(LOW_STOCK_THRESHOLD),
 						queries.lowStockItems(LOW_STOCK_THRESHOLD, LOW_STOCK_ITEMS)),
 				new Onboarding(queries.hasProducts(), queries.hasStock(), queries.hasOrders(owners)));
@@ -94,6 +102,24 @@ public class DashboardService {
 		return Arrays.stream(CustomerSource.values())
 				.map(source -> new SourceCount(source, counts.getOrDefault(source.name(), 0L)))
 				.toList();
+	}
+
+	private CustomerFunnel customerFunnel(Set<Long> owners, Instant from, YearMonth thisMonth) {
+		Map<String, Long> cohort = queries.customerCohort(owners, from);
+		long leads = cohort.getOrDefault(CustomerStatus.LEAD.name(), 0L);
+		long customers = cohort.getOrDefault(CustomerStatus.CUSTOMER.name(), 0L);
+		long inactive = cohort.getOrDefault(CustomerStatus.INACTIVE.name(), 0L);
+		Instant thisStart = startOf(thisMonth);
+		Instant nextStart = startOf(thisMonth.plusMonths(1));
+		return new CustomerFunnel(leads + customers + inactive, leads, customers, inactive,
+				queries.conversions(owners, thisStart, nextStart),
+				queries.conversions(owners, startOf(thisMonth.minusMonths(1)), thisStart),
+				days(queries.avgDaysToConvert(owners, from, nextStart)));
+	}
+
+	// Làm tròn 1 chữ số thập phân; null giữ nguyên (chưa có gì để đo, khác với 0 ngày)
+	private static Double days(Double value) {
+		return value == null ? null : Math.round(value * 10) / 10.0;
 	}
 
 	// null: xem tất cả
