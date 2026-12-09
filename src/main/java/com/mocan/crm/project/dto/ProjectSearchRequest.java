@@ -1,6 +1,7 @@
 package com.mocan.crm.project.dto;
 
 import com.mocan.crm.project.ProjectStage;
+import com.mocan.crm.project.ProjectType;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
@@ -16,6 +17,8 @@ public record ProjectSearchRequest(
 		String q,
 
 		ProjectStage stage,
+
+		ProjectType type,
 
 		Long customerId,
 

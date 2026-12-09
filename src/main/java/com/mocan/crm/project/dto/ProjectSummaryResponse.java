@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 import com.mocan.crm.project.ProjectStage;
+import com.mocan.crm.project.ProjectType;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -25,10 +26,13 @@ public record ProjectSummaryResponse(
 		String storeName,
 		Long designerId,
 		String designerName,
+		ProjectType type,
 		ProjectStage stage,
 		@Schema(description = "Lúc vào giai đoạn hiện tại")
 		Instant stageEnteredAt,
 		BigDecimal budget,
 		LocalDate expectedHandoverDate,
+		@Schema(description = "Hạn bảo hành, có từ lúc bàn giao thi công")
+		LocalDate warrantyUntil,
 		Instant updatedAt) {
 }

@@ -6,6 +6,8 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -34,6 +36,7 @@ import io.restassured.specification.RequestSpecification;
 class ProjectApiTests {
 
 	private static final String PROJECTS = "/api/v1/projects";
+	private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
 	@LocalServerPort
 	private int port;
@@ -135,10 +138,10 @@ class ProjectApiTests {
 	@Test
 	void shouldCloseAtHandoverOrCancel() {
 		long id = create(saleA, "SALE", project("Văn phòng Quận 1", customerA));
-		for (String stage : new String[] { "DESIGN", "QUOTATION", "CONTRACT", "PRODUCTION", "INSTALLATION",
-				"HANDOVER" }) {
-			move(saleA, "SALE", id, stage, null).then().statusCode(200);
-		}
+		moveThrough(id, "DESIGN", "QUOTATION", "CONTRACT", "PRODUCTION", "INSTALLATION", "ACCEPTANCE", "HANDOVER");
+		// Không ghi hạn bảo hành thì mặc định 12 tháng từ ngày bàn giao
+		as(saleA, "SALE").when().get(PROJECTS + "/" + id).then()
+				.body("warrantyUntil", equalTo(LocalDate.now(VN).plusMonths(12).toString()));
 		// Bàn giao xong là đóng: không lùi, không hủy, không sửa
 		move(saleA, "SALE", id, "INSTALLATION", "Lắp thiếu")
 				.then().statusCode(409).body("code", equalTo("PROJECT_CLOSED"));
@@ -193,6 +196,10 @@ class ProjectApiTests {
 		as(saleA, "SALE").when().get(PROJECTS + "?storeId=" + hanoi)
 				.then().body("content.id", contains((int) id))
 				.body("content[0].storeName", equalTo("Chi nhánh Hà Nội"));
+		as(saleA, "SALE").when().get(PROJECTS + "/board?storeId=" + hanoi)
+				.then().body("columns[0].count", equalTo(1));
+		as(saleA, "SALE").when().get(PROJECTS + "/board?storeId=" + DatabaseCleaner.MAIN_STORE_ID)
+				.then().body("columns[0].count", equalTo(0));
 	}
 
 	@Test
@@ -227,8 +234,9 @@ class ProjectApiTests {
 
 		as(saleA, "SALE").when().get(PROJECTS + "/board")
 				.then().statusCode(200)
+				.body("type", equalTo("DESIGN_AND_BUILD"))
 				.body("columns.stage", contains("SURVEY", "DESIGN", "QUOTATION", "CONTRACT", "PRODUCTION",
-						"INSTALLATION", "HANDOVER"))
+						"INSTALLATION", "ACCEPTANCE", "HANDOVER"))
 				.body("columns[0].count", equalTo(2))
 				.body("columns[0].projects.id", contains((int) second, (int) first))
 				.body("columns[1].count", equalTo(1))
@@ -236,7 +244,134 @@ class ProjectApiTests {
 				.body("cancelledCount", equalTo(1));
 	}
 
+	@Test
+	void shouldRequireEveryDesignMilestoneApproved_beforeLeavingDesign() {
+		Map<String, Object> body = project("Biệt thự Ecopark", customerA);
+		body.put("designerId", designer);
+		long id = create(saleA, "SALE", body);
+		milestone(saleA, id, "LAYOUT_2D", "approve", null)
+				.then().statusCode(409).body("code", equalTo("MILESTONE_NOT_IN_DESIGN"));
+		move(saleA, "SALE", id, "DESIGN", null).then().statusCode(200)
+				.body("milestones.milestone", contains("LAYOUT_2D", "RENDER_3D", "TECHNICAL_DRAWINGS"))
+				.body("milestones.approved", contains(false, false, false));
+
+		move(saleA, "SALE", id, "QUOTATION", null)
+				.then().statusCode(409).body("code", equalTo("DESIGN_NOT_APPROVED"));
+
+		milestone(designer, id, "LAYOUT_2D", "approve", "Khách duyệt mặt bằng").then().statusCode(200);
+		milestone(saleA, id, "RENDER_3D", "approve", null).then().statusCode(200);
+		milestone(saleA, id, "RENDER_3D", "approve", null)
+				.then().statusCode(409).body("code", equalTo("MILESTONE_ALREADY_APPROVED"));
+		// Khách đổi ý sau khi đã duyệt 3D: yêu cầu sửa phải ghi sửa gì, mốc quay về chưa duyệt
+		milestone(saleA, id, "RENDER_3D", "revisions", " ")
+				.then().statusCode(422).body("code", equalTo("MILESTONE_NOTE_REQUIRED"));
+		milestone(saleA, id, "RENDER_3D", "revisions", "Đổi sofa sang màu kem").then().statusCode(200)
+				.body("milestones[1].approved", equalTo(false))
+				.body("milestones[1].revisionCount", equalTo(1));
+		milestone(saleA, id, "RENDER_3D", "approve", null).then().statusCode(200);
+		milestone(saleA, id, "TECHNICAL_DRAWINGS", "approve", null).then().statusCode(200)
+				.body("milestones.approved", contains(true, true, true))
+				.body("milestones[0].approvedByName", equalTo("Nhà thiết kế"))
+				.body("milestones[1].revisionCount", equalTo(1))
+				.body("milestoneHistory.type", contains("APPROVED", "APPROVED", "REVISION", "APPROVED", "APPROVED"))
+				.body("milestoneHistory[2].note", equalTo("Đổi sofa sang màu kem"));
+
+		move(saleA, "SALE", id, "QUOTATION", null).then().statusCode(200);
+		milestone(saleA, id, "RENDER_3D", "revisions", "Muộn rồi")
+				.then().statusCode(409).body("code", equalTo("MILESTONE_NOT_IN_DESIGN"));
+	}
+
+	@Test
+	void shouldRunDesignOnlyProjects_andAllowTypeChangeOnlyBeforeQuotation() {
+		Map<String, Object> body = project("Thiết kế căn hộ Sunrise", customerA);
+		body.put("type", "DESIGN_ONLY");
+		long designOnly = create(saleA, "SALE", body);
+		as(saleA, "SALE").when().get(PROJECTS + "/board?type=DESIGN_ONLY").then()
+				.body("columns.stage", contains("SURVEY", "DESIGN", "DESIGN_DELIVERED"))
+				.body("columns[0].projects.id", contains((int) designOnly));
+		as(saleA, "SALE").when().get(PROJECTS + "/board").then().body("columns[0].count", equalTo(0));
+
+		moveThrough(designOnly, "DESIGN");
+		approveDesign(designOnly);
+		move(saleA, "SALE", designOnly, "QUOTATION", null)
+				.then().statusCode(409).body("code", equalTo("INVALID_STAGE_CHANGE"));
+		move(saleA, "SALE", designOnly, "DESIGN_DELIVERED", null).then().statusCode(200)
+				.body("stage", equalTo("DESIGN_DELIVERED"))
+				.body("warrantyUntil", nullValue());
+		as(saleA, "SALE").body(body).when().put(PROJECTS + "/" + designOnly)
+				.then().statusCode(409).body("code", equalTo("PROJECT_CLOSED"));
+
+		// Đổi loại được khi còn khảo sát, thiết kế; đã sang báo giá thì không
+		long build = create(saleA, "SALE", project("Nhà phố Quận 3", customerA));
+		Map<String, Object> toDesignOnly = project("Nhà phố Quận 3", customerA);
+		toDesignOnly.put("type", "DESIGN_ONLY");
+		as(saleA, "SALE").body(toDesignOnly).when().put(PROJECTS + "/" + build)
+				.then().statusCode(200).body("type", equalTo("DESIGN_ONLY"));
+		toDesignOnly.put("type", "DESIGN_AND_BUILD");
+		as(saleA, "SALE").body(toDesignOnly).when().put(PROJECTS + "/" + build).then().statusCode(200);
+		moveThrough(build, "DESIGN", "QUOTATION");
+		toDesignOnly.put("type", "DESIGN_ONLY");
+		as(saleA, "SALE").body(toDesignOnly).when().put(PROJECTS + "/" + build)
+				.then().statusCode(422).body("code", equalTo("TYPE_CHANGE_NOT_ALLOWED"));
+		as(saleA, "SALE").when().get(PROJECTS + "?type=DESIGN_ONLY")
+				.then().body("content.id", contains((int) designOnly));
+	}
+
+	@Test
+	void shouldSendBackFromAcceptanceToInstallation_andTakeWarrantyDateOnHandover() {
+		long id = create(saleA, "SALE", project("Nhà hàng Quận 3", customerA));
+		moveThrough(id, "DESIGN", "QUOTATION", "CONTRACT", "PRODUCTION", "INSTALLATION", "ACCEPTANCE");
+		move(saleA, "SALE", id, "INSTALLATION", null)
+				.then().statusCode(422).body("code", equalTo("STAGE_NOTE_REQUIRED"));
+		move(saleA, "SALE", id, "INSTALLATION", "Cửa tủ bếp lệch, kệ tivi thiếu 1 ngăn").then().statusCode(200)
+				.body("history[-1].note", equalTo("Cửa tủ bếp lệch, kệ tivi thiếu 1 ngăn"));
+		moveThrough(id, "ACCEPTANCE");
+
+		Map<String, Object> handover = new HashMap<>();
+		handover.put("stage", "HANDOVER");
+		handover.put("warrantyUntil", LocalDate.now(VN).minusDays(1).toString());
+		as(saleA, "SALE").body(handover).when().post(PROJECTS + "/" + id + "/stage")
+				.then().statusCode(422).body("code", equalTo("INVALID_WARRANTY"));
+		handover.put("warrantyUntil", "2029-06-30");
+		as(saleA, "SALE").body(handover).when().post(PROJECTS + "/" + id + "/stage")
+				.then().statusCode(200)
+				.body("stage", equalTo("HANDOVER"))
+				.body("warrantyUntil", equalTo("2029-06-30"));
+		as(saleA, "SALE").when().get(PROJECTS + "?stage=HANDOVER")
+				.then().body("content[0].warrantyUntil", equalTo("2029-06-30"));
+	}
+
 	// ----- Hỗ trợ -----
+
+	// Chuyển lần lượt qua các giai đoạn; qua thiết kế thì ghi khách duyệt đủ các mốc
+	private void moveThrough(long id, String... stages) {
+		for (String stage : stages) {
+			String current = as(saleA, "SALE").when().get(PROJECTS + "/" + id).then().extract().path("stage");
+			if ("DESIGN".equals(current)) {
+				approveDesign(id);
+			}
+			move(saleA, "SALE", id, stage, null).then().statusCode(200);
+		}
+	}
+
+	private void approveDesign(long id) {
+		for (String milestone : new String[] { "LAYOUT_2D", "RENDER_3D", "TECHNICAL_DRAWINGS" }) {
+			String path = "milestones.find { it.milestone == '" + milestone + "' }.approved";
+			boolean approved = as(saleA, "SALE").when().get(PROJECTS + "/" + id).then().extract().path(path);
+			if (!approved) {
+				milestone(saleA, id, milestone, "approve", null).then().statusCode(200);
+			}
+		}
+	}
+
+	private io.restassured.response.Response milestone(long userId, long id, String milestone, String action,
+			String note) {
+		Map<String, Object> body = new HashMap<>();
+		body.put("note", note);
+		String role = userId == designer ? "DESIGNER" : "SALE";
+		return as(userId, role).body(body).when()
+				.post(PROJECTS + "/" + id + "/milestones/" + milestone + "/" + action);
+	}
 
 	private io.restassured.response.Response move(long userId, String role, long id, String stage, String note) {
 		Map<String, Object> body = new HashMap<>();

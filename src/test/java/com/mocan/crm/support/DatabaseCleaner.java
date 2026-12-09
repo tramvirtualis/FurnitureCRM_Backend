@@ -15,7 +15,7 @@ public final class DatabaseCleaner {
 	}
 
 	public static void clean(JdbcTemplate jdbcTemplate) {
-		jdbcTemplate.execute("TRUNCATE payments, order_lines, orders, stock_movements, inventories, warehouses, product_variant_options, product_variants, products, category_attributes, product_attribute_values, product_attributes, project_stage_changes, projects, customer_status_changes, customers, refresh_tokens, users, teams, stores RESTART IDENTITY CASCADE");
+		jdbcTemplate.execute("TRUNCATE project_milestone_events, payments, order_lines, orders, stock_movements, inventories, warehouses, product_variant_options, product_variants, products, category_attributes, product_attribute_values, product_attributes, project_stage_changes, projects, customer_status_changes, customers, refresh_tokens, users, teams, stores RESTART IDENTITY CASCADE");
 		// Giống migration V13: luôn có một chi nhánh, id = MAIN_STORE_ID
 		jdbcTemplate.update("INSERT INTO stores (code, name) VALUES ('MAIN', 'Chi nhánh chính')");
 	}

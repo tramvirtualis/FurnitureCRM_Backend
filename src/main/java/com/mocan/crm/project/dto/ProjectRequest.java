@@ -3,6 +3,8 @@ package com.mocan.crm.project.dto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
+import com.mocan.crm.project.ProjectType;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -17,6 +19,10 @@ public record ProjectRequest(
 		@Schema(example = "Căn hộ Vinhomes Central Park 3PN")
 		@NotBlank @Size(max = 200)
 		String name,
+
+		@Schema(description = "Để trống: tạo mới là thiết kế và thi công, sửa thì giữ nguyên. "
+				+ "Chỉ đổi được khi dự án còn ở khảo sát hoặc thiết kế")
+		ProjectType type,
 
 		@Schema(description = "Khách phải nằm trong phạm vi của người tạo; không đổi được sau khi tạo")
 		@NotNull
