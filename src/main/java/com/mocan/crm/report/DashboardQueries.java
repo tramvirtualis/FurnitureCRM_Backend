@@ -1,0 +1,180 @@
+package com.mocan.crm.report;
+
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import com.mocan.crm.report.dto.DashboardSummaryResponse.LowStockItem;
+import com.mocan.crm.report.dto.DashboardSummaryResponse.MoneyCount;
+
+import lombok.RequiredArgsConstructor;
+
+/**
+ * Truy vấn tổng hợp cho trang tổng quan, viết native SQL để database tự cộng thay vì nạp từng đơn.
+ * Phạm vi theo người phụ trách đơn / khách: owners null là xem tất cả.
+ */
+@Component
+@RequiredArgsConstructor
+class DashboardQueries {
+
+	// Số đã thu ròng của từng đơn: thu trừ hoàn, bỏ phiếu đảo và phiếu đã bị đảo (khớp PaymentService)
+	private static final String NET_PAID = """
+			WITH paid AS (
+			  SELECT p.source_id AS order_id,
+			         SUM(CASE p.type WHEN 'RECEIPT' THEN p.amount ELSE -p.amount END) AS net
+			  FROM payments p
+			  WHERE p.source_type = 'ORDER' AND p.type IN ('RECEIPT', 'REFUND')
+			    AND NOT EXISTS (SELECT 1 FROM payments v WHERE v.reversal_of_id = p.id)
+			  GROUP BY p.source_id
+			)
+			""";
+	private static final String ORDER_SCOPE = "(:allOwners OR o.owner_id IN (:owners))";
+	// Chỉ biến thể, sản phẩm còn bán ở kho đang dùng
+	private static final String LOW_STOCK_FROM = """
+			FROM inventories i
+			JOIN product_variants v ON v.id = i.variant_id AND v.deleted_at IS NULL
+			JOIN products p ON p.id = v.product_id AND p.deleted_at IS NULL
+			JOIN warehouses w ON w.id = i.warehouse_id AND w.active
+			WHERE i.on_hand - i.reserved <= :threshold
+			""";
+
+	private final NamedParameterJdbcTemplate jdbc;
+
+	// Tiền thu ròng theo tháng (giờ Việt Nam) từ mốc from, khóa "YYYY-MM"
+	Map<String, BigDecimal> revenueByMonth(Set<Long> owners, Instant from) {
+		String sql = """
+				SELECT to_char(p.paid_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') AS month,
+				       SUM(CASE p.type WHEN 'RECEIPT' THEN p.amount ELSE -p.amount END) AS amount
+				FROM payments p
+				JOIN orders o ON p.source_type = 'ORDER' AND o.id = p.source_id
+				WHERE p.type IN ('RECEIPT', 'REFUND')
+				  AND NOT EXISTS (SELECT 1 FROM payments v WHERE v.reversal_of_id = p.id)
+				  AND p.paid_at >= :from
+				  AND """ + ORDER_SCOPE + """
+
+				GROUP BY 1
+				""";
+		return jdbc.query(sql, scope(owners).addValue("from", Timestamp.from(from)),
+				(rs, i) -> Map.entry(rs.getString("month"), rs.getBigDecimal("amount")))
+				.stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+	}
+
+	// Tiền thu ròng theo hình thức từ mốc from (phiếu hoàn trừ vào đúng hình thức của nó)
+	Map<String, BigDecimal> revenueByMethod(Set<Long> owners, Instant from) {
+		String sql = """
+				SELECT p.method, SUM(CASE p.type WHEN 'RECEIPT' THEN p.amount ELSE -p.amount END) AS amount
+				FROM payments p
+				JOIN orders o ON p.source_type = 'ORDER' AND o.id = p.source_id
+				WHERE p.type IN ('RECEIPT', 'REFUND')
+				  AND NOT EXISTS (SELECT 1 FROM payments v WHERE v.reversal_of_id = p.id)
+				  AND p.paid_at >= :from
+				  AND """ + ORDER_SCOPE + """
+
+				GROUP BY p.method
+				""";
+		return jdbc.query(sql, scope(owners).addValue("from", Timestamp.from(from)),
+				(rs, i) -> Map.entry(rs.getString("method"), rs.getBigDecimal("amount")))
+				.stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+	}
+
+	// Khách chưa xóa theo nguồn, theo người phụ trách
+	Map<String, Long> customersBySource(Set<Long> owners) {
+		String sql = """
+				SELECT c.source, COUNT(*) AS customers FROM customers c
+				WHERE c.deleted_at IS NULL AND (:allOwners OR c.owner_id IN (:owners))
+				GROUP BY c.source
+				""";
+		return jdbc.query(sql, scope(owners), (rs, i) -> Map.entry(rs.getString("source"), rs.getLong("customers")))
+				.stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+	}
+
+	MoneyCount receivables(Set<Long> owners) {
+		String sql = NET_PAID + """
+				SELECT COALESCE(SUM(o.total - COALESCE(paid.net, 0)), 0) AS amount, COUNT(*) AS orders
+				FROM orders o LEFT JOIN paid ON paid.order_id = o.id
+				WHERE o.status IN ('CONFIRMED', 'DELIVERED') AND o.total > COALESCE(paid.net, 0)
+				  AND """ + ORDER_SCOPE;
+		return jdbc.queryForObject(sql, scope(owners),
+				(rs, i) -> new MoneyCount(rs.getBigDecimal("amount"), rs.getLong("orders")));
+	}
+
+	MoneyCount refundsDue(Set<Long> owners) {
+		String sql = NET_PAID + """
+				SELECT COALESCE(SUM(paid.net), 0) AS amount, COUNT(*) AS orders
+				FROM orders o JOIN paid ON paid.order_id = o.id
+				WHERE o.status = 'CANCELLED' AND paid.net > 0
+				  AND """ + ORDER_SCOPE;
+		return jdbc.queryForObject(sql, scope(owners),
+				(rs, i) -> new MoneyCount(rs.getBigDecimal("amount"), rs.getLong("orders")));
+	}
+
+	long ordersAwaitingDelivery(Set<Long> owners) {
+		return count("SELECT COUNT(*) FROM orders o WHERE o.status = 'CONFIRMED' AND " + ORDER_SCOPE, scope(owners));
+	}
+
+	boolean hasOrders(Set<Long> owners) {
+		return exists("SELECT EXISTS (SELECT 1 FROM orders o WHERE " + ORDER_SCOPE + ")", scope(owners));
+	}
+
+	// Khách tạo trong [from, to), theo người phụ trách
+	long newCustomers(Set<Long> owners, Instant from, Instant to) {
+		return count("""
+				SELECT COUNT(*) FROM customers c
+				WHERE c.deleted_at IS NULL AND c.created_at >= :from AND c.created_at < :to
+				  AND (:allOwners OR c.owner_id IN (:owners))
+				""", scope(owners).addValue("from", Timestamp.from(from)).addValue("to", Timestamp.from(to)));
+	}
+
+	long lowStockCount(int threshold) {
+		return count("SELECT COUNT(*) " + LOW_STOCK_FROM, new MapSqlParameterSource("threshold", threshold));
+	}
+
+	List<LowStockItem> lowStockItems(int threshold, int limit) {
+		String sql = """
+				SELECT v.id AS variant_id, v.sku, p.id AS product_id, p.name AS product_name, v.name AS variant_name,
+				       w.id AS warehouse_id, w.name AS warehouse_name, i.on_hand - i.reserved AS available
+				""" + LOW_STOCK_FROM + """
+				ORDER BY available, p.name, v.sku
+				LIMIT :limit
+				""";
+		return jdbc.query(sql, new MapSqlParameterSource("threshold", threshold).addValue("limit", limit),
+				(rs, i) -> new LowStockItem(rs.getLong("variant_id"), rs.getString("sku"), rs.getLong("product_id"),
+						rs.getString("product_name"), rs.getString("variant_name"), rs.getLong("warehouse_id"),
+						rs.getString("warehouse_name"), rs.getInt("available")));
+	}
+
+	boolean hasProducts() {
+		return exists("SELECT EXISTS (SELECT 1 FROM products WHERE deleted_at IS NULL)", new MapSqlParameterSource());
+	}
+
+	boolean hasStock() {
+		return exists("SELECT EXISTS (SELECT 1 FROM inventories WHERE on_hand > 0)", new MapSqlParameterSource());
+	}
+
+	// ----- Nội bộ -----
+
+	// IN () rỗng là lỗi SQL nên khi xem tất cả vẫn truyền một id không tồn tại
+	private static MapSqlParameterSource scope(Set<Long> owners) {
+		Collection<Long> ids = owners == null || owners.isEmpty() ? List.of(-1L) : owners;
+		return new MapSqlParameterSource("allOwners", owners == null).addValue("owners", ids);
+	}
+
+	private long count(String sql, MapSqlParameterSource params) {
+		Long value = jdbc.queryForObject(sql, params, Long.class);
+		return value == null ? 0 : value;
+	}
+
+	private boolean exists(String sql, MapSqlParameterSource params) {
+		return Boolean.TRUE.equals(jdbc.queryForObject(sql, params, Boolean.class));
+	}
+
+}
