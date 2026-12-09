@@ -47,6 +47,7 @@ public class CustomerService {
 	private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
 	private final CustomerRepository customerRepository;
+	private final CustomerStatusChangeRepository statusChangeRepository;
 	private final CustomerMapper customerMapper;
 	private final UserService userService;
 	private final Clock clock;
@@ -86,7 +87,9 @@ public class CustomerService {
 		CustomerStatus status = request.status() == null ? CustomerStatus.LEAD : request.status();
 		Customer customer = new Customer(request.fullName(), phone, request.email(), request.address(),
 				request.source(), status, ownerId);
-		return toResponse(saveCheckingPhone(customer));
+		Customer saved = saveCheckingPhone(customer);
+		recordStatus(saved.getId(), null, status, user);
+		return toResponse(saved);
 	}
 
 	@Transactional
@@ -96,7 +99,8 @@ public class CustomerService {
 		if (customerRepository.existsByPhoneAndIdNot(phone, id)) {
 			throw phoneExists();
 		}
-		CustomerStatus status = request.status() == null ? customer.getStatus() : request.status();
+		CustomerStatus previous = customer.getStatus();
+		CustomerStatus status = request.status() == null ? previous : request.status();
 		customer.updateDetails(request.fullName(), phone, request.email(), request.address(), request.source(),
 				status);
 
@@ -108,13 +112,22 @@ public class CustomerService {
 		} else if (!Objects.equals(request.ownerId(), customer.getOwnerId())) {
 			customer.assignOwner(checkedOwner(request.ownerId(), user));
 		}
-		return toResponse(saveCheckingPhone(customer));
+		Customer saved = saveCheckingPhone(customer);
+		if (status != previous) {
+			recordStatus(saved.getId(), previous, status, user);
+		}
+		return toResponse(saved);
 	}
 
 	// Xóa mềm: khách vẫn còn trong DB (lịch sử đơn, dự án) nhưng không hiện ở đâu nữa
 	@Transactional
 	public void delete(Long id, CurrentUser user) {
 		findVisible(id, user).softDelete(clock.instant());
+	}
+
+	// Lịch sử trạng thái để đo chuyển đổi; cùng transaction nên request lỗi thì không ghi
+	private void recordStatus(Long customerId, CustomerStatus from, CustomerStatus to, CurrentUser user) {
+		statusChangeRepository.save(new CustomerStatusChange(customerId, from, to, user.id(), clock.instant()));
 	}
 
 	private Customer findVisible(Long id, CurrentUser user) {

@@ -4,8 +4,10 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -213,6 +215,55 @@ class DashboardApiTests {
 	}
 
 	@Test
+	void shouldMeasureConversionOrderCycleAndCollection() {
+		long oldCustomer = jdbcTemplate.queryForObject(
+				"SELECT id FROM customers WHERE phone = '0911000003'", Long.class);
+		// Khách A tạo tháng trước, chuyển thành đã mua tháng này
+		jdbcTemplate.update("UPDATE customers SET created_at = ?, status = 'CUSTOMER' WHERE id = ?",
+				Timestamp.from(inLastMonth), customerA);
+		insertStatusChange(customerA, null, "LEAD", inLastMonth);
+		insertStatusChange(customerA, "LEAD", "CUSTOMER", inThisMonth);
+		// Khách cũ ngừng chăm sóc: không phải chuyển đổi
+		jdbcTemplate.update("UPDATE customers SET status = 'INACTIVE' WHERE id = ?", oldCustomer);
+		insertStatusChange(oldCustomer, "CUSTOMER", "INACTIVE", inThisMonth);
+		// Khách B tạo thẳng là đã mua (khách mua ngay tại showroom): không tính là chuyển đổi
+		jdbcTemplate.update("UPDATE customers SET status = 'CUSTOMER' WHERE id = ?", customerB);
+		insertStatusChange(customerB, null, "CUSTOMER", inThisMonth);
+
+		// Đơn 1: xác nhận sau 2 ngày, giao sau 5 ngày nữa, thu 6/10 triệu
+		Instant created = inLastMonth;
+		long first = insertOrderAt(customerA, saleA, 10_000_000, created, created.plus(Duration.ofDays(2)),
+				created.plus(Duration.ofDays(7)));
+		insertPayment(first, "RECEIPT", 6_000_000, created.plus(Duration.ofDays(7)));
+		// Đơn 2: xác nhận sau 1 ngày, chưa giao
+		insertOrderAt(customerA, saleA, 4_000_000, inThisMonth, inThisMonth.plus(Duration.ofDays(1)), null);
+
+		double daysToConvert = Math.round(Duration.between(inLastMonth, inThisMonth).toHours() / 24.0 * 10) / 10.0;
+		summary(saleA, "SALE")
+				.body("customerFunnel.total", equalTo(2))
+				.body("customerFunnel.customers", equalTo(1))
+				.body("customerFunnel.inactive", equalTo(1))
+				.body("customerFunnel.leads", equalTo(0))
+				.body("customerFunnel.convertedThisMonth", equalTo(1))
+				.body("customerFunnel.convertedLastMonth", equalTo(0))
+				.body("customerFunnel.avgDaysToConvert", equalTo((float) daysToConvert))
+				.body("orderCycle.avgDaysToConfirm", equalTo(1.5f))
+				.body("orderCycle.confirmedCount", equalTo(2))
+				.body("orderCycle.avgDaysToDeliver", equalTo(5.0f))
+				.body("orderCycle.deliveredCount", equalTo(1))
+				.body("collection.billed", equalTo(10_000_000))
+				.body("collection.collected", equalTo(6_000_000))
+				.body("collection.orderCount", equalTo(1));
+
+		// Sale B: chưa có đơn nào thì không có số ngày trung bình (null, không phải 0)
+		summary(saleB, "SALE")
+				.body("customerFunnel.convertedThisMonth", equalTo(0))
+				.body("customerFunnel.avgDaysToConvert", nullValue())
+				.body("orderCycle.avgDaysToConfirm", nullValue())
+				.body("collection.billed", equalTo(0));
+	}
+
+	@Test
 	void shouldRequireSalesRole() {
 		given().when().get(SUMMARY).then().statusCode(401);
 		as(designer, "DESIGNER").when().get(SUMMARY).then().statusCode(403).body("code", equalTo("FORBIDDEN"));
@@ -258,6 +309,25 @@ class DashboardApiTests {
 				INSERT INTO payments (source_type, source_id, type, method, amount, paid_at, created_by)
 				VALUES ('ORDER', ?, ?, ?, ?, ?, ?) RETURNING id
 				""", Long.class, orderId, type, method, amount, Timestamp.from(paidAt), admin);
+	}
+
+	private long insertOrderAt(long customerId, long ownerId, long total, Instant createdAt, Instant confirmedAt,
+			Instant deliveredAt) {
+		String status = deliveredAt != null ? "DELIVERED" : confirmedAt != null ? "CONFIRMED" : "DRAFT";
+		return jdbcTemplate.queryForObject("""
+				INSERT INTO orders (customer_id, owner_id, status, subtotal, discount, total, created_by,
+				                    created_at, confirmed_at, delivered_at)
+				VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?) RETURNING id
+				""", Long.class, customerId, ownerId, status, total, total, ownerId, Timestamp.from(createdAt),
+				confirmedAt == null ? null : Timestamp.from(confirmedAt),
+				deliveredAt == null ? null : Timestamp.from(deliveredAt));
+	}
+
+	private void insertStatusChange(long customerId, String from, String to, Instant at) {
+		jdbcTemplate.update("""
+				INSERT INTO customer_status_changes (customer_id, from_status, to_status, changed_by, changed_at)
+				VALUES (?, ?, ?, ?, ?)
+				""", customerId, from, to, admin, Timestamp.from(at));
 	}
 
 	private void insertVoid(long paymentId) {
