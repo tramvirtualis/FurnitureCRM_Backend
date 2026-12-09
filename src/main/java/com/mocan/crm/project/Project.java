@@ -41,6 +41,10 @@ class Project extends BaseEntity {
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
+	private ProjectType type;
+
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
 	private ProjectStage stage;
 
 	// Lúc vào giai đoạn hiện tại, để biết dự án đang nằm ở giai đoạn này bao lâu
@@ -61,10 +65,15 @@ class Project extends BaseEntity {
 	@Column(name = "cancel_reason", length = 500)
 	private String cancelReason;
 
+	// Có từ lúc bàn giao thi công
+	@Column(name = "warranty_until")
+	private LocalDate warrantyUntil;
+
 	@Column(name = "created_by", nullable = false, updatable = false)
 	private Long createdBy;
 
-	Project(Long customerId, Long ownerId, Long createdBy, Instant now) {
+	Project(ProjectType type, Long customerId, Long ownerId, Long createdBy, Instant now) {
+		this.type = type;
 		this.customerId = customerId;
 		this.ownerId = ownerId;
 		this.createdBy = createdBy;
@@ -74,6 +83,11 @@ class Project extends BaseEntity {
 
 	static String codeOf(Long id) {
 		return id == null ? null : String.format("DA%06d", id);
+	}
+
+	// Service đã kiểm dự án còn ở giai đoạn chung của hai loại
+	void changeType(ProjectType type) {
+		this.type = type;
 	}
 
 	void assignStore(Long storeId) {
@@ -93,6 +107,11 @@ class Project extends BaseEntity {
 	void moveTo(ProjectStage next, Instant now) {
 		this.stage = next;
 		this.stageEnteredAt = now;
+	}
+
+	void handOver(Instant now, LocalDate warrantyUntil) {
+		moveTo(ProjectStage.HANDOVER, now);
+		this.warrantyUntil = warrantyUntil;
 	}
 
 	void cancel(String reason, Instant now) {
