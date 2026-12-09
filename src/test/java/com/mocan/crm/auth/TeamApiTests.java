@@ -141,6 +141,7 @@ class TeamApiTests {
 		Map<String, Object> body = new HashMap<>();
 		body.put("name", name);
 		body.put("managerId", managerId);
+		body.put("storeId", DatabaseCleaner.MAIN_STORE_ID);
 		return body;
 	}
 

@@ -76,7 +76,7 @@ class DashboardApiTests {
 		saleB = insertUser("sale.b@mocan.vn", "SALE");
 		designer = insertUser("designer@mocan.vn", "DESIGNER");
 		long teamA = jdbcTemplate.queryForObject(
-				"INSERT INTO teams (name, manager_id) VALUES ('Nhóm A', ?) RETURNING id", Long.class, managerA);
+				"INSERT INTO teams (name, manager_id, store_id) VALUES ('Nhóm A', ?, 1) RETURNING id", Long.class, managerA);
 		jdbcTemplate.update("UPDATE users SET team_id = ? WHERE id IN (?, ?)", teamA, managerA, saleA);
 
 		customerA = insertCustomer("0911000001", saleA, inThisMonth);
@@ -132,6 +132,57 @@ class DashboardApiTests {
 				.body("receivables.amount", equalTo(10_000_000))
 				.body("receivables.orderCount", equalTo(2))
 				.body("newCustomers.thisMonth", equalTo(2));
+	}
+
+	@Test
+	void shouldFilterByStore_andAlwaysCompareRevenueAcrossStores() {
+		// Sale B thuộc nhóm ở chi nhánh Hà Nội; đơn của sale B bán ở Hà Nội
+		long hanoi = jdbcTemplate.queryForObject(
+				"INSERT INTO stores (code, name) VALUES ('HN', 'Chi nhánh Hà Nội') RETURNING id", Long.class);
+		jdbcTemplate.queryForObject("INSERT INTO stores (code, name, active) VALUES ('OLD', 'Đã đóng', false) RETURNING id",
+				Long.class);
+		long teamB = jdbcTemplate.queryForObject(
+				"INSERT INTO teams (name, store_id) VALUES ('Nhóm B', ?) RETURNING id", Long.class, hanoi);
+		jdbcTemplate.update("UPDATE users SET team_id = ? WHERE id = ?", teamB, saleB);
+
+		long main = insertOrder(customerA, saleA, "DELIVERED", 20_000_000);
+		insertPayment(main, "RECEIPT", 20_000_000, inThisMonth);
+		long north = insertOrder(customerB, saleB, "CONFIRMED", 9_000_000);
+		jdbcTemplate.update("UPDATE orders SET store_id = ? WHERE id = ?", hanoi, north);
+		insertPayment(north, "RECEIPT", 3_000_000, inThisMonth);
+
+		long warehouseHn = jdbcTemplate.queryForObject(
+				"INSERT INTO warehouses (code, name, store_id) VALUES ('HN1', 'Kho Hà Nội', ?) RETURNING id",
+				Long.class, hanoi);
+		long warehouseMain = jdbcTemplate.queryForObject(
+				"INSERT INTO warehouses (code, name, store_id) VALUES ('Q1', 'Showroom Quận 1', 1) RETURNING id",
+				Long.class);
+		long product = jdbcTemplate.queryForObject(
+				"INSERT INTO products (name, category) VALUES ('Sofa Elba', 'SOFA') RETURNING id", Long.class);
+		insertStock(warehouseHn, product, "SF-HN", 1, 0);
+		insertStock(warehouseMain, product, "SF-Q1", 2, 0);
+
+		// Không lọc: chi nhánh nhiều tiền trước, chi nhánh đã đóng không có tiền thì không hiện
+		summary(admin, "ADMIN")
+				.body("revenue.thisMonth", equalTo(23_000_000))
+				.body("revenueByStore.storeName", contains("Chi nhánh chính", "Chi nhánh Hà Nội"))
+				.body("revenueByStore.amount", contains(20_000_000, 3_000_000))
+				.body("lowStock.count", equalTo(2));
+
+		as(admin, "ADMIN").queryParam("storeId", hanoi).when().get(SUMMARY).then().statusCode(200)
+				.body("revenue.thisMonth", equalTo(3_000_000))
+				.body("receivables.amount", equalTo(6_000_000))
+				.body("ordersAwaitingDelivery", equalTo(1))
+				// Khách tính theo chi nhánh của nhóm sale phụ trách
+				.body("newCustomers.thisMonth", equalTo(1))
+				.body("lowStock.items.sku", contains("SF-HN"))
+				// So sánh giữa các chi nhánh không bị bộ lọc làm mất
+				.body("revenueByStore", hasSize(2));
+
+		// Sale A lọc chi nhánh khác: không có gì của mình ở đó
+		as(saleA, "SALE").queryParam("storeId", hanoi).when().get(SUMMARY).then().statusCode(200)
+				.body("revenue.thisMonth", equalTo(0))
+				.body("revenueByStore.amount", contains(20_000_000, 0));
 	}
 
 	@Test
@@ -295,8 +346,8 @@ class DashboardApiTests {
 	// Không cần dòng hàng: báo cáo chỉ đọc trạng thái, tổng tiền và người phụ trách
 	private long insertOrder(long customerId, long ownerId, String status, long total) {
 		return jdbcTemplate.queryForObject("""
-				INSERT INTO orders (customer_id, owner_id, status, subtotal, discount, total, created_by)
-				VALUES (?, ?, ?, ?, 0, ?, ?) RETURNING id
+				INSERT INTO orders (store_id, customer_id, owner_id, status, subtotal, discount, total, created_by)
+				VALUES (1, ?, ?, ?, ?, 0, ?, ?) RETURNING id
 				""", Long.class, customerId, ownerId, status, total, total, ownerId);
 	}
 
@@ -315,9 +366,9 @@ class DashboardApiTests {
 			Instant deliveredAt) {
 		String status = deliveredAt != null ? "DELIVERED" : confirmedAt != null ? "CONFIRMED" : "DRAFT";
 		return jdbcTemplate.queryForObject("""
-				INSERT INTO orders (customer_id, owner_id, status, subtotal, discount, total, created_by,
+				INSERT INTO orders (store_id, customer_id, owner_id, status, subtotal, discount, total, created_by,
 				                    created_at, confirmed_at, delivered_at)
-				VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?) RETURNING id
+				VALUES (1, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?) RETURNING id
 				""", Long.class, customerId, ownerId, status, total, total, ownerId, Timestamp.from(createdAt),
 				confirmedAt == null ? null : Timestamp.from(confirmedAt),
 				deliveredAt == null ? null : Timestamp.from(deliveredAt));

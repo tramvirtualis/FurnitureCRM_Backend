@@ -18,6 +18,10 @@ public record OrderRequest(
 		@NotNull
 		Long customerId,
 
+		@Schema(description = "Chi nhánh bán; để trống thì lấy chi nhánh của sale phụ trách (sửa đơn thì giữ nguyên)",
+				example = "1")
+		Long storeId,
+
 		@Schema(description = "Giảm giá trên tổng đơn (VND), bỏ trống là 0", example = "200000")
 		@PositiveOrZero @Digits(integer = 15, fraction = 0)
 		BigDecimal discount,

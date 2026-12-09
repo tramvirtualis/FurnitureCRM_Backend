@@ -21,6 +21,8 @@ public record ProjectResponse(
 		String customerName,
 		Long ownerId,
 		String ownerName,
+		Long storeId,
+		String storeName,
 		Long designerId,
 		String designerName,
 		ProjectStage stage,

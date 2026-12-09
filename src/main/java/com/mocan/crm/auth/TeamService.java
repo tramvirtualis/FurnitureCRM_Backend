@@ -20,6 +20,7 @@ import com.mocan.crm.auth.dto.TeamResponse;
 import com.mocan.crm.auth.dto.TeamSearchRequest;
 import com.mocan.crm.common.error.BusinessException;
 import com.mocan.crm.common.web.PageResponse;
+import com.mocan.crm.store.StoreService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -38,6 +39,7 @@ class TeamService {
 	private final TeamRepository teamRepository;
 	private final UserRepository userRepository;
 	private final UserMapper userMapper;
+	private final StoreService storeService;
 
 	@Transactional(readOnly = true)
 	public PageResponse<TeamResponse> search(TeamSearchRequest search, CurrentUser currentUser) {
@@ -53,7 +55,8 @@ class TeamService {
 		if (teamRepository.existsByNameIgnoreCase(request.name().trim())) {
 			throw nameExists();
 		}
-		Team team = new Team(request.name(), checkedManager(request.managerId()));
+		storeService.checkAssignable(request.storeId(), null);
+		Team team = new Team(request.name(), checkedManager(request.managerId()), request.storeId());
 		return toResponse(saveCheckingName(team));
 	}
 
@@ -63,7 +66,8 @@ class TeamService {
 		if (teamRepository.existsByNameIgnoreCaseAndIdNot(request.name().trim(), id)) {
 			throw nameExists();
 		}
-		team.update(request.name(), checkedManager(request.managerId()));
+		storeService.checkAssignable(request.storeId(), team.getStoreId());
+		team.update(request.name(), checkedManager(request.managerId()), request.storeId());
 		return toResponse(saveCheckingName(team));
 	}
 
@@ -116,7 +120,7 @@ class TeamService {
 				page.getTotalPages());
 	}
 
-	// Tên trưởng nhóm và số thành viên lấy theo lô cho cả trang (tránh N+1)
+	// Tên trưởng nhóm, tên chi nhánh và số thành viên lấy theo lô cho cả trang (tránh N+1)
 	private List<TeamResponse> toResponses(List<Team> teams) {
 		if (teams.isEmpty()) {
 			return List.of();
@@ -126,6 +130,7 @@ class TeamService {
 		Map<Long, String> managerNames = managerIds.isEmpty() ? Map.of()
 				: userRepository.findAllById(managerIds).stream()
 						.collect(Collectors.toMap(User::getId, User::getFullName));
+		Map<Long, String> storeNames = storeService.getNames(teams.stream().map(Team::getStoreId).distinct().toList());
 		Map<Long, Long> memberCounts = userRepository
 				.countMembersByTeamIds(teams.stream().map(Team::getId).toList()).stream()
 				.collect(Collectors.toMap(UserRepository.TeamMemberCount::getTeamId,
@@ -133,7 +138,7 @@ class TeamService {
 		return teams.stream()
 				.map(team -> userMapper.toResponse(team,
 						team.getManagerId() == null ? null : managerNames.get(team.getManagerId()),
-						memberCounts.getOrDefault(team.getId(), 0L)))
+						storeNames.get(team.getStoreId()), memberCounts.getOrDefault(team.getId(), 0L)))
 				.toList();
 	}
 

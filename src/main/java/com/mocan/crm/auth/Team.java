@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
 
 /**
  * Nhóm kinh doanh / thiết kế. Thành viên là các user có {@code team_id} trỏ tới nhóm;
- * trưởng nhóm (MANAGER) thấy khách và dự án của cả nhóm.
+ * trưởng nhóm (MANAGER) thấy khách và dự án của cả nhóm. Mỗi nhóm thuộc đúng một chi nhánh.
  */
 @Getter
 @Entity
@@ -25,13 +25,17 @@ class Team extends BaseEntity {
 	@Column(name = "manager_id")
 	private Long managerId;
 
-	Team(String name, Long managerId) {
-		update(name, managerId);
+	@Column(name = "store_id", nullable = false)
+	private Long storeId;
+
+	Team(String name, Long managerId, Long storeId) {
+		update(name, managerId, storeId);
 	}
 
-	void update(String name, Long managerId) {
+	void update(String name, Long managerId, Long storeId) {
 		this.name = name.trim();
 		this.managerId = managerId;
+		this.storeId = storeId;
 	}
 
 }

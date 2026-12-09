@@ -68,7 +68,7 @@ class ProjectApiTests {
 		designer = insertUser("designer@mocan.vn", "Nhà thiết kế", "DESIGNER");
 		otherDesigner = insertUser("designer2@mocan.vn", "Thiết kế khác", "DESIGNER");
 		long teamA = jdbcTemplate.queryForObject(
-				"INSERT INTO teams (name, manager_id) VALUES ('Nhóm A', ?) RETURNING id", Long.class, managerA);
+				"INSERT INTO teams (name, manager_id, store_id) VALUES ('Nhóm A', ?, 1) RETURNING id", Long.class, managerA);
 		jdbcTemplate.update("UPDATE users SET team_id = ? WHERE id IN (?, ?)", teamA, managerA, saleA);
 		customerA = insertCustomer("Nguyễn Thị Lan", "0911000001", saleA);
 		customerB = insertCustomer("Trần Văn Bình", "0911000002", saleB);
@@ -176,9 +176,34 @@ class ProjectApiTests {
 	}
 
 	@Test
+	void shouldTakeStoreFromOwnersTeam_andKeepItWhenEditing() {
+		long hanoi = jdbcTemplate.queryForObject(
+				"INSERT INTO stores (code, name) VALUES ('HN', 'Chi nhánh Hà Nội') RETURNING id", Long.class);
+		long id = create(managerA, "MANAGER", project("Căn hộ Times City", customerA));
+		as(saleA, "SALE").when().get(PROJECTS + "/" + id).then()
+				.body("storeId", equalTo((int) DatabaseCleaner.MAIN_STORE_ID))
+				.body("storeName", equalTo("Chi nhánh chính"));
+
+		Map<String, Object> body = project("Căn hộ Times City", customerA);
+		body.put("storeId", hanoi);
+		as(saleA, "SALE").body(body).when().put(PROJECTS + "/" + id)
+				.then().statusCode(200).body("storeName", equalTo("Chi nhánh Hà Nội"));
+		as(saleA, "SALE").body(project("Căn hộ Times City 2PN", customerA)).when().put(PROJECTS + "/" + id)
+				.then().statusCode(200).body("storeId", equalTo((int) hanoi));
+		as(saleA, "SALE").when().get(PROJECTS + "?storeId=" + hanoi)
+				.then().body("content.id", contains((int) id))
+				.body("content[0].storeName", equalTo("Chi nhánh Hà Nội"));
+	}
+
+	@Test
 	void shouldScopeProjectsLikeOrders() {
 		long mine = create(saleA, "SALE", project("Dự án sale A", customerA));
-		long theirs = create(saleB, "SALE", project("Dự án sale B", customerB));
+		// Sale B chưa thuộc nhóm nào nên không suy ra được chi nhánh, phải chọn
+		Map<String, Object> ofB = project("Dự án sale B", customerB);
+		as(saleB, "SALE").body(ofB).when().post(PROJECTS)
+				.then().statusCode(422).body("code", equalTo("STORE_REQUIRED"));
+		ofB.put("storeId", DatabaseCleaner.MAIN_STORE_ID);
+		long theirs = create(saleB, "SALE", ofB);
 
 		as(saleA, "SALE").when().get(PROJECTS).then().body("totalElements", equalTo(1));
 		as(saleA, "SALE").when().get(PROJECTS + "/" + theirs).then().statusCode(404)

@@ -18,6 +18,8 @@ public record OrderSummaryResponse(
 		String customerName,
 		Long ownerId,
 		String ownerName,
+		Long storeId,
+		String storeName,
 		OrderStatus status,
 		@Schema(example = "27500000")
 		BigDecimal total,

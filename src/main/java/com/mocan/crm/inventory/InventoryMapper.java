@@ -11,7 +11,7 @@ import com.mocan.crm.product.dto.VariantSummary;
 @Mapper
 interface InventoryMapper {
 
-	WarehouseResponse toResponse(Warehouse warehouse);
+	WarehouseResponse toResponse(Warehouse warehouse, String storeName);
 
 	// variant null (biến thể đã xóa) thì các trường sản phẩm là null
 	@Mapping(target = "warehouseId", source = "inventory.warehouseId")

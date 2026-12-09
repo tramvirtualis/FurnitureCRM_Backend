@@ -33,6 +33,10 @@ class SalesOrder extends BaseEntity {
 	@Column(name = "owner_id", nullable = false)
 	private Long ownerId;
 
+	// Chi nhánh bán đơn này
+	@Column(name = "store_id", nullable = false)
+	private Long storeId;
+
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
 	private OrderStatus status;
@@ -80,9 +84,10 @@ class SalesOrder extends BaseEntity {
 		return id == null ? null : String.format("DH%06d", id);
 	}
 
-	void updateHeader(Long customerId, Long ownerId, String note) {
+	void updateHeader(Long customerId, Long ownerId, Long storeId, String note) {
 		this.customerId = customerId;
 		this.ownerId = ownerId;
+		this.storeId = storeId;
 		this.note = note == null || note.isBlank() ? null : note.trim();
 	}
 

@@ -19,6 +19,9 @@ public record ProjectSearchRequest(
 
 		Long customerId,
 
+		@Schema(description = "Lọc theo chi nhánh")
+		Long storeId,
+
 		@Schema(description = "Trang, bắt đầu từ 0", defaultValue = "0")
 		@Min(0)
 		Integer page,

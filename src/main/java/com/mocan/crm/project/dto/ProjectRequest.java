@@ -22,6 +22,10 @@ public record ProjectRequest(
 		@NotNull
 		Long customerId,
 
+		@Schema(description = "Chi nhánh nhận dự án; để trống thì lấy chi nhánh của sale phụ trách (sửa thì giữ nguyên)",
+				example = "1")
+		Long storeId,
+
 		@Schema(description = "Nhà thiết kế (vai trò DESIGNER, đang hoạt động); để trống là chưa giao")
 		Long designerId,
 

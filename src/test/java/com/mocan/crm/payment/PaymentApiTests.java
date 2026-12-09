@@ -68,7 +68,7 @@ class PaymentApiTests {
 		saleB = insertUser("sale.b@mocan.vn", "Sale B", "SALE");
 		designer = insertUser("designer@mocan.vn", "Thiết kế", "DESIGNER");
 		long teamA = jdbcTemplate.queryForObject(
-				"INSERT INTO teams (name, manager_id) VALUES ('Nhóm A', ?) RETURNING id", Long.class, managerA);
+				"INSERT INTO teams (name, manager_id, store_id) VALUES ('Nhóm A', ?, 1) RETURNING id", Long.class, managerA);
 		jdbcTemplate.update("UPDATE users SET team_id = ? WHERE id IN (?, ?)", teamA, managerA, saleA);
 		customerA = jdbcTemplate.queryForObject(
 				"INSERT INTO customers (full_name, phone, source, owner_id) VALUES ('Nguyễn Thị Lan', '0911000001', 'SHOWROOM', ?) RETURNING id",
@@ -269,8 +269,8 @@ class PaymentApiTests {
 	// Đơn không cần dòng hàng cho test thanh toán: chỉ cần trạng thái và tổng tiền
 	private long insertOrder(long ownerId, String status, long total) {
 		return jdbcTemplate.queryForObject("""
-				INSERT INTO orders (customer_id, owner_id, status, subtotal, discount, total, created_by)
-				VALUES (?, ?, ?, ?, 0, ?, ?) RETURNING id
+				INSERT INTO orders (store_id, customer_id, owner_id, status, subtotal, discount, total, created_by)
+				VALUES (1, ?, ?, ?, ?, 0, ?, ?) RETURNING id
 				""", Long.class, customerA, ownerId, status, total, total, ownerId);
 	}
 

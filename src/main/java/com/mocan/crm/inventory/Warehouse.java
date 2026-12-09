@@ -9,7 +9,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-// Kho hoặc showroom có giữ hàng. Không xóa, chỉ ngừng dùng (thẻ kho cũ vẫn trỏ tới)
+// Kho hoặc showroom có giữ hàng. Không xóa, chỉ ngừng dùng (thẻ kho cũ vẫn trỏ tới).
+// Thuộc một chi nhánh; kho tổng thì không thuộc chi nhánh nào
 @Getter
 @Entity
 @Table(name = "warehouses")
@@ -24,18 +25,22 @@ class Warehouse extends BaseEntity {
 
 	private String address;
 
+	@Column(name = "store_id")
+	private Long storeId;
+
 	@Column(nullable = false)
 	private boolean active = true;
 
-	Warehouse(String code, String name, String address) {
-		updateDetails(code, name, address);
+	Warehouse(String code, String name, String address, Long storeId) {
+		updateDetails(code, name, address, storeId);
 	}
 
 	// code đã được chuẩn hóa ở service
-	void updateDetails(String code, String name, String address) {
+	void updateDetails(String code, String name, String address, Long storeId) {
 		this.code = code;
 		this.name = name.trim();
 		this.address = address == null || address.isBlank() ? null : address.trim();
+		this.storeId = storeId;
 	}
 
 	void setActive(boolean active) {

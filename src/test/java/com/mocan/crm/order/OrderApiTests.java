@@ -2,6 +2,7 @@ package com.mocan.crm.order;
 
 import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
@@ -79,7 +80,7 @@ class OrderApiTests {
 		saleB = insertUser("sale.b@mocan.vn", "Sale B", "SALE");
 		designer = insertUser("designer@mocan.vn", "Thiết kế", "DESIGNER");
 		long teamA = jdbcTemplate.queryForObject(
-				"INSERT INTO teams (name, manager_id) VALUES ('Nhóm A', ?) RETURNING id", Long.class, managerA);
+				"INSERT INTO teams (name, manager_id, store_id) VALUES ('Nhóm A', ?, 1) RETURNING id", Long.class, managerA);
 		jdbcTemplate.update("UPDATE users SET team_id = ? WHERE id IN (?, ?)", teamA, managerA, saleA1);
 
 		customerA1 = insertCustomer("Nguyễn Thị Lan", "0911000001", saleA1);
@@ -127,9 +128,42 @@ class OrderApiTests {
 	}
 
 	@Test
+	void shouldTakeStoreFromOwnersTeam_keepItOnEdit_andFilterByStore() {
+		long id = create(saleA1, "SALE", order(customerA1, 0, line(table, mainWarehouse, 1, 0)));
+		as(saleA1, "SALE").when().get(ORDERS + "/" + id).then()
+				.body("storeId", equalTo((int) DatabaseCleaner.MAIN_STORE_ID))
+				.body("storeName", equalTo("Chi nhánh chính"));
+
+		long hanoi = insertStore("HN", "Chi nhánh Hà Nội", true);
+		long closed = insertStore("OLD", "Chi nhánh đã đóng", false);
+		Map<String, Object> body = order(customerA1, 0, line(table, mainWarehouse, 1, 0));
+		body.put("storeId", closed);
+		as(saleA1, "SALE").body(body).when().put(ORDERS + "/" + id)
+				.then().statusCode(422).body("code", equalTo("INVALID_STORE"));
+		body.put("storeId", hanoi);
+		as(saleA1, "SALE").body(body).when().put(ORDERS + "/" + id)
+				.then().statusCode(200).body("storeName", equalTo("Chi nhánh Hà Nội"));
+		// Không gửi chi nhánh khi sửa thì giữ chi nhánh đang có
+		body.remove("storeId");
+		as(saleA1, "SALE").body(body).when().put(ORDERS + "/" + id)
+				.then().statusCode(200).body("storeId", equalTo((int) hanoi));
+
+		as(saleA1, "SALE").when().get(ORDERS + "?storeId=" + hanoi)
+				.then().body("content.id", contains((int) id))
+				.body("content[0].storeName", equalTo("Chi nhánh Hà Nội"));
+		as(saleA1, "SALE").when().get(ORDERS + "?storeId=" + DatabaseCleaner.MAIN_STORE_ID)
+				.then().body("totalElements", equalTo(0));
+	}
+
+	@Test
 	void shouldScopeOrdersLikeCustomers() {
 		long ofSaleA1 = create(saleA1, "SALE", order(customerA1, 0, line(table, mainWarehouse, 1, 0)));
-		long ofSaleB = create(saleB, "SALE", order(customerB, 0, line(table, mainWarehouse, 1, 0)));
+		// Sale B chưa thuộc nhóm nào nên không suy ra được chi nhánh, phải chọn
+		Map<String, Object> ofB = order(customerB, 0, line(table, mainWarehouse, 1, 0));
+		as(saleB, "SALE").body(ofB).when().post(ORDERS)
+				.then().statusCode(422).body("code", equalTo("STORE_REQUIRED"));
+		ofB.put("storeId", DatabaseCleaner.MAIN_STORE_ID);
+		long ofSaleB = create(saleB, "SALE", ofB);
 
 		List<Integer> visibleToSale = as(saleA1, "SALE").when().get(ORDERS)
 				.then().statusCode(200).extract().path("content.id");
@@ -350,6 +384,11 @@ class OrderApiTests {
 
 	private static Map<String, Object> line(long variantId, long warehouseId, int quantity, long discount) {
 		return Map.of("variantId", variantId, "warehouseId", warehouseId, "quantity", quantity, "discount", discount);
+	}
+
+	private long insertStore(String code, String name, boolean active) {
+		return jdbcTemplate.queryForObject("INSERT INTO stores (code, name, active) VALUES (?, ?, ?) RETURNING id",
+				Long.class, code, name, active);
 	}
 
 }
